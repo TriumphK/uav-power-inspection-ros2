@@ -1,0 +1,4 @@
+apt-get update > /dev/null; apt-get install -y curl jq > /dev/null 2>&1
+for p in 1 2; do curl -s -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/PX4/PX4-Autopilot/releases?per_page=30&page=$p" | jq -r '.[]|"\(.tag_name) \(.published_at) \(.assets|length) \([.assets[]|select(.name|test("deb$"))|.name]|join(" "))"'; done | cut -c1-400
+curl -s -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/PX4/PX4-Autopilot/releases/tags/v1.18.0" | jq -r '.id' | xargs -I{} curl -s -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/PX4/PX4-Autopilot/releases/{}/assets?per_page=100&page=2" | jq -r '.[].name' | grep -i -E "deb|gazebo|sitl" | head
+curl -s "https://hub.docker.com/v2/repositories/px4io/px4-sitl-gazebo/tags?page_size=20" | jq -r '.results[]|"\(.name) \(.last_updated) \(.full_size)"' | head
