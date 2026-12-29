@@ -34,7 +34,7 @@ ament_target_dependencies(
   uav_interfaces
 )
 
-# PX4。px4_msgs 要和 PX4 的版本一致，不在 apt 源里，要自己下载到工作空间，见 doc/px4.md。没有就跳过
+# PX4。px4_msgs 要和 PX4 的版本一致，不在 apt 源里，要自己下载到工作空间，见 doc/px4_sitl_launch.md。没有就跳过
 find_package(px4_msgs QUIET)
 if(px4_msgs_FOUND)
   add_executable(px4_autopilot_node src/px4_autopilot_node.cpp)

@@ -1,7 +1,2 @@
-[{"name": "line3", "run": "line", "env": "UAVS=3 PICK=insulator IMGS=12"},
- {"name": "land_rl", "run": "fly", "env": "UAVS=1 RL=1 ITEMS='platform home' TRIALARGS='--speeds 0.5 1.0 1.5' SIMARGS='wind:=5.0'"},
- {"name": "land_rule", "run": "fly", "env": "UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 0.5 1.0 1.5' SIMARGS='wind:=5.0'"},
- {"name": "land_indoor", "run": "fly", "env": "UAVS=1 WORLD=station SITE=power_station MODEL=fast250 ITEMS='pad platform home' TRIALARGS='--speeds 0.3 --size 1.0'"},
- {"name": "shot_line", "run": "shot", "env": "WHAT=line"},
- {"name": "shot_room", "run": "shot", "env": "WHAT=room"},
- {"name": "shot_land", "run": "shot", "env": "WHAT=land"}]
+[{"name": "px4_1", "run": "px4", "env": "PX4=1 UAVS=1 ITEMS='pad platform home'"},
+ {"name": "px4_3", "run": "px4", "env": "PX4=1 UAVS=3 ITEMS='form move split single home'"}]

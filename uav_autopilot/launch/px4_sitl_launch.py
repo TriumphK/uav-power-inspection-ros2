@@ -1,4 +1,5 @@
 import os
+import shutil
 import yaml
 from launch import LaunchDescription
 from launch_ros.actions import Node
@@ -6,7 +7,7 @@ from launch_ros.actions import Node
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, TimerAction
 from launch.substitutions import LaunchConfiguration
 # 获取功能包下share目录路径
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 
 """
     PX4 软件在环: 每架一个 PX4, 一个 Micro XRCE-DDS Agent, 每架一个 px4_autopilot_node
@@ -14,8 +15,17 @@ from ament_index_python.packages import get_package_share_directory
     ---PX4、Agent、px4_msgs 怎么装见 doc/px4_sitl_launch.md
 """
 
+def check(px4, agent):
+    how = "怎么装见 uav_autopilot/doc/px4_sitl_launch.md"
+    if not os.path.exists(os.path.join(get_package_prefix("uav_autopilot"), "lib", "uav_autopilot", "px4_autopilot_node")):
+        raise RuntimeError("没有编译 px4_autopilot_node。先把 px4_msgs 放进工作空间，再重新编译 uav_autopilot，" + how)
+    for program in (px4, agent):
+        if shutil.which(program) is None:
+            raise RuntimeError(f"没有找到程序 {program}，" + how)
+
 def setup(context):
     get = lambda key: LaunchConfiguration(key).perform(context)
+    check(get("px4"), get("agent"))
     uavs = int(get("uavs"))
     with open(os.path.join(get_package_share_directory("uav_autopilot"), "config", "px4_" + get("model") + ".yaml"), encoding="utf-8") as f:
         config = yaml.safe_load(f)

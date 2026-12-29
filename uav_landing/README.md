@@ -9,6 +9,8 @@
 
 ![标识](../doc/images/pad.png)
 
+左边是固定的 1 号，右边是会走的 50 号。
+
 ### 标识
 大码套小码，都是 [AprilTag](https://github.com/AprilRobotics/apriltag)：外圈一个 `tagCustom48h12`，它中间本来就空着，正好放一个小的 `tag36h11`，两个编号相同。远处认大的，快落地时大的看不全了就认小的。
 
