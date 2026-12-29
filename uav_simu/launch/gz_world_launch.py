@@ -114,7 +114,7 @@ def generate_launch_description():
         DeclareLaunchArgument(name="shadows", default_value="true", description="要不要影子, 电脑慢就关掉"),
         DeclareLaunchArgument(name="platform_motion", default_value="still", description="平台怎么走: still, line, circle, eight, wander, external"),
         DeclareLaunchArgument(name="platform_speed", default_value="0.6", description="平台走多快 m/s"),
-        DeclareLaunchArgument(name="platform_size", default_value="3.0", description="平台走的半径或者长度 m"),
+        DeclareLaunchArgument(name="platform_size", default_value="3.0", description="平台走的半径 m，来回走时是离起点最远多少"),
         DeclareLaunchArgument(name="camera_pose", default_value="", description="Gazebo 界面的视角: x y z roll pitch yaw, 空着用默认的"),
         DeclareLaunchArgument(name="folder", default_value="", description="生成的场景放在哪里, 空着就放临时目录"),
     ]

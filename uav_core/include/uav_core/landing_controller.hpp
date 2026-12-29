@@ -44,6 +44,9 @@ struct LandingConfig
     double cone_slope = 0.16;
     double commit_error = 0.13; // 进入最后一段时，最多偏多少 m
     double commit_slide = 0.40; // 进入最后一段时，和平台的相对速度最大多少 m/s
+    double blind_time = 1.0;    // 下降的时候多久看不到标识就拉起来 s
+    double blind_low = 0.6;     // 同上，已经很低的时候。这时平台一转弯就算不准了
+    double rise = 0.4;          // 到了最后一段的高度还没对准，先往上退多快 m/s
     double search_time = 25.0;  // 找多久算找不到 s
     int max_climb = 6;          // 拉起来几次还不行就放弃
     bool blind_ok = false;      // 找不到标识时，按坐标落（只对固定的）
@@ -301,16 +304,14 @@ public:
             case LandingPhase::Descend:
             {
                 follow(sp, s, off, rate, pad_v, height, now, dt, seen && error < cone(height));
-                if (!seen && (height > config.commit_height + 0.15 || tracker.age(now) > 1.5))
+                const bool low = height < config.commit_height + 0.15;
+                if (!seen && tracker.age(now) > (low ? config.blind_low : config.blind_time))
                 {
-                    if (tracker.age(now) > 1.0)
-                    {
-                        climb(now);
-                    }
-                    else
-                    {
-                        sp.v.z() = std::max(0.0, sp.v.z()); // 等一下，也许马上又看到了
-                    }
+                    climb(now);
+                }
+                else if (!seen && !low)
+                {
+                    sp.v.z() = std::max(0.0, sp.v.z()); // 等一下，也许马上又看到了
                 }
                 else if (error > 1.8 * cone(height))
                 {
@@ -324,7 +325,7 @@ public:
                     }
                     else
                     {
-                        sp.v.z() = std::max(0.15, sp.v.z());
+                        sp.v.z() = std::max(config.rise, sp.v.z());
                     }
                 }
                 break;

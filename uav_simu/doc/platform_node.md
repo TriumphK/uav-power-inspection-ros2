@@ -11,9 +11,9 @@ ros2 run uav_fleet uavctl.py land 1 R1              # 让 1 号落上去
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `motion` | `still` | `still` 不动，`line` 来回，`circle` 绕圈，`eight` 走 8 字，`wander` 随便走，`external` 听别人的 `cmd_vel` |
+| `motion` | `still` | `still` 不动，`line` 来回，走到头转身，`circle` 绕圈，`eight` 走 8 字，`wander` 随便走，`external` 听别人的 `cmd_vel` |
 | `speed` | `0.6` | m/s |
-| `size` | `3.0` | 半径或者长度 m |
+| `size` | `3.0` | 半径 m，来回走时是离起点最远多少 |
 | `pad_name`、`pad_id`、`pad_size`、`pad_height` | `R1`、`50`、`1.0`、`0.45` | 停机坪的名字、标识编号、边长、离地多高 |
 | `position_noise` | `0.03` | 它自己报告的位置差多少 m |
 

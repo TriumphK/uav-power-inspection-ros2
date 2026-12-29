@@ -38,6 +38,7 @@ public:
         speed = speed_;
         size = size_;
         turn = 0.0;
+        turning = false;
         now_speed = m == Motion::Wander ? speed * random.uniform(0.3, 1.0) : speed;
         change_at = 0.0;
         t = 0.0;
@@ -54,14 +55,18 @@ public:
                 want_speed = 0.0;
                 break;
             case Motion::Line:
-                // 来回走，走到头转身
-                if ((pos - origin).norm() > size &&
-                    (pos - origin).dot(Vec3(std::cos(heading), std::sin(heading), 0.0)) > 0.0)
+            {
+                // 来回走，走到头慢下来转身，转到对着起点再往回走
+                const Vec3 back = origin - pos;
+                const double off = wrap_angle(std::atan2(back.y(), back.x()) - heading);
+                turning = turning ? std::abs(off) > 0.1 : back.norm() > size && std::abs(off) > 0.5 * kPi;
+                if (turning)
                 {
-                    want_turn = 0.8;
+                    want_turn = clamp(2.0 * off, -0.8, 0.8);
                     want_speed = 0.3 * speed;
                 }
                 break;
+            }
             case Motion::Circle:
                 want_turn = speed / std::max(0.5, size);
                 break;
@@ -119,6 +124,7 @@ private:
     double speed = 0.0;
     double size = 5.0;
     double turn = 0.0;
+    bool turning = false;
     double now_speed = 0.0;
     double goal_speed = 0.0;
     double goal_turn = 0.0;

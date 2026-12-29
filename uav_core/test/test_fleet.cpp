@@ -132,6 +132,37 @@ TEST(Agent, SaysWhyNotReady)
     EXPECT_EQ(agent.message(), "");
 }
 
+// 起飞时翻倒了：停桨；没有扶正不能再起飞
+TEST(Agent, StopsWhenTippedOver)
+{
+    UavAgent agent;
+    UavAgent::Input in;
+    in.autopilot.ready = true;
+    const auto step = [&](double t)
+    {
+        in.now = in.odom.stamp = in.autopilot.stamp = t;
+        return agent.step(in);
+    };
+    step(1.0);
+    AgentCommand c;
+    c.type = AgentCommand::Type::Takeoff;
+    ASSERT_EQ(agent.command(c), "");
+    in.autopilot.armed = in.autopilot.offboard = true;
+    in.autopilot.landed = false;
+    EXPECT_FALSE(step(1.1).setpoint.kill);
+    in.odom.q = Quat(Eigen::AngleAxisd(1.5, Vec3::UnitX()));
+    EXPECT_FALSE(step(1.2).setpoint.kill); // 晃一下不算
+    EXPECT_TRUE(step(1.6).setpoint.kill);
+    in.autopilot.armed = in.autopilot.offboard = false;
+    in.autopilot.landed = true;
+    step(1.7);
+    EXPECT_EQ(agent.mode(), UavMode::Landed);
+    EXPECT_NE(agent.command(c), "");
+    in.odom.q = Quat::Identity();
+    step(1.8);
+    EXPECT_EQ(agent.command(c), "");
+}
+
 // 任务里指定了朝向的点：转到位以后才开始算停留时间
 TEST(Agent, TurnsBeforeHolding)
 {

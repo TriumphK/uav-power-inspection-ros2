@@ -271,6 +271,7 @@ public:
             hold_point = odom.p;
             yaw_ref = odom.yaw();
         }
+        check_tipped();
         if (killed)
         {
             out.send = true;
@@ -353,6 +354,25 @@ private:
         return mode_now == UavMode::Landed || mode_now == UavMode::Offline;
     }
 
+    // 机身歪了多少：1 是正的，0 是侧躺着
+    double upright() const
+    {
+        return (odom.q * Vec3::UnitZ()).z();
+    }
+
+    // 起飞、降落时翻倒了：马上停桨。只在这两个时候管，别的时候歪这么多多半是定位出了错
+    void check_tipped()
+    {
+        const bool tipped =
+            autopilot.armed && (mode_now == UavMode::Takeoff || mode_now == UavMode::Landing) && upright() < 0.34;
+        tipped_since = tipped ? (tipped_since < 0.0 ? now : tipped_since) : -1.0;
+        if (tipped && now - tipped_since > 0.3)
+        {
+            killed = true;
+            note("翻倒了，已经停桨");
+        }
+    }
+
     // 飞控还在报状态
     bool linked() const
     {
@@ -380,6 +400,10 @@ private:
         if (!autopilot.ready)
         {
             return autopilot.message.empty() ? "飞控还没准备好" : autopilot.message;
+        }
+        if (upright() < 0.87)
+        {
+            return "机身是歪的，先扶正";
         }
         if (autopilot.battery < config.battery_join)
         {
@@ -974,6 +998,7 @@ private:
 
     bool independent = false;
     bool killed = false;
+    double tipped_since = -1.0;
     bool rejoin_after = false;
     int path_result = 1; // 0 正在做，1 做完了，-1 没做完
     PathFollower path;

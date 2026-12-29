@@ -272,7 +272,7 @@ def main():
     parser.add_argument('--items', nargs='+', default=['form', 'move', 'split', 'single', 'pad', 'platform', 'home'],
                         choices=['form', 'move', 'split', 'single', 'pad', 'platform', 'home'])
     parser.add_argument('--speeds', type=float, nargs='+', default=[0.5, 1.0], help='平台走多快 m/s')
-    parser.add_argument('--size', type=float, default=4.0, help='平台走的半径或者长度 m')
+    parser.add_argument('--size', type=float, default=4.0, help='平台走的半径 m，来回走时是离起点最远多少')
     parser.add_argument('--stay', type=float, default=4.0, help='落下来以后跟着平台走多久 s，看会不会滑走')
     args, ros_args = parser.parse_known_args()
     from uav_simu.gz_setup import find_file
