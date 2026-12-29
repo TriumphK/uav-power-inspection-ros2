@@ -46,6 +46,6 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon build --event-handlers console_cohesion+ --cmake-args -DCMAKE_BUILD_TYPE=Release > /tmp/build.log 2>&1 || (grep -E "error|Error|undefined" /tmp/build.log | head -40; tail -60 /tmp/build.log; exit 1)
-          grep -E "warning:" /tmp/build.log | sort | uniq -c | sort -rn | head -20; tail -3 /tmp/build.log
+          { grep -E "warning:" /tmp/build.log || true; } | sort | uniq -c | sort -rn | head -20; tail -3 /tmp/build.log
       - name: run
         run: env ${{ matrix.env }} bash src/uav-power-inspection-ros2/ci/gz.sh ${{ matrix.run }}
