@@ -1,2 +1,4 @@
 [{"name": "px4_1", "run": "px4", "env": "PX4=1 UAVS=1 ITEMS='pad platform home'"},
- {"name": "px4_3", "run": "px4", "env": "PX4=1 UAVS=3 ITEMS='form move split single home'"}]
+ {"name": "px4_3", "run": "px4", "env": "PX4=1 UAVS=3 ITEMS='form move split single home'"},
+ {"name": "line5", "run": "line", "env": "UAVS=5 PICK=insulator IMGS=12 SIMARGS='wind:=5.0'"},
+ {"name": "room3", "run": "room", "env": "UAVS=3 PICK=cabinet"}]

@@ -54,15 +54,16 @@ inline void parallel(int n, int threads, const std::function<void(int, int)>& wo
     }
 }
 
-// make 返回这道题用的算法，每道题都要新的
-inline Score run_exam(int n, uint64_t first, bool moving, int threads, const std::function<std::shared_ptr<LandingGuidance>()>& make)
+// make 返回这道题用的算法，每道题都要新的。level 越大，风越大、平台越快，1 是训练时最难的
+inline Score run_exam(int n, uint64_t first, bool moving, int threads, const std::function<std::shared_ptr<LandingGuidance>()>& make,
+                      double level = 1.0)
 {
     std::vector<LandingResult> results(n);
     std::vector<double> sizes(n);
     parallel(n, threads,
              [&](int i, int)
              {
-                 const auto c = LandingCase::sample(first + static_cast<uint64_t>(i), moving);
+                 const auto c = LandingCase::sample(first + static_cast<uint64_t>(i), moving, level);
                  results[i] = uav_core::run_landing(c, make());
                  sizes[i] = c.pad_size;
              });
