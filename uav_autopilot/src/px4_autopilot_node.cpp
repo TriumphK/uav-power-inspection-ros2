@@ -56,8 +56,9 @@ public:
             out<px4_msgs::msg::VehicleAttitude>(ns, "vehicle_attitude"), fast,
             [this](const px4_msgs::msg::VehicleAttitude::ConstSharedPtr msg)
             {
-                attitude = frames.attitude_to_map(uav_core::Quat(msg->q[0], msg->q[1], msg->q[2], msg->q[3]));
-                has_attitude = true;
+                before = last;
+                last.stamp = sample_time(msg->timestamp_sample);
+                last.q = frames.attitude_to_map(uav_core::Quat(msg->q[0], msg->q[1], msg->q[2], msg->q[3]));
             });
         status_sub_ = this->create_subscription<VehicleStatus>(out<VehicleStatus>(ns, "vehicle_status"), fast,
                                                                [this](const VehicleStatus::ConstSharedPtr msg) { on_status(*msg); });
@@ -104,10 +105,35 @@ private:
         return topic<T>(ns, "out", n);
     }
 
+    // 认标识时图像和定位要按同一个时间对齐，所以用 PX4 的采样时间，不用收到的时间
+    // 仿真里 PX4 用的就是仿真时间，真机上 Agent 会和电脑对时。对不上就退回收到的时间
+    double sample_time(uint64_t microseconds)
+    {
+        const double now = this->now().seconds(), t = 1e-6 * static_cast<double>(microseconds);
+        if (std::abs(now - t) < 0.3)
+        {
+            return t;
+        }
+        RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 30000, "%s: PX4 time is %.2f s off, using the time of arrival.", name.c_str(),
+                             now - t);
+        return now;
+    }
+
+    // 姿态和位置是分开发的，差最多 20 ms，按转得多快推到同一时刻
+    uav_core::Quat attitude_at(double t) const
+    {
+        const double dt = last.stamp - before.stamp;
+        if (dt < 0.004 || dt > 0.1)
+        {
+            return last.q;
+        }
+        return before.q.slerp(uav_core::clamp((t - before.stamp) / dt, 0.0, 2.5), last.q).normalized();
+    }
+
     void on_position(const px4_msgs::msg::VehicleLocalPosition& m)
     {
         valid = m.xy_valid && m.z_valid && m.v_xy_valid && m.v_z_valid;
-        if (!valid || !has_attitude)
+        if (!valid || last.stamp < 0.0)
         {
             return;
         }
@@ -131,10 +157,10 @@ private:
         has_position = true;
 
         uav_core::Odom s;
-        s.stamp = this->now().seconds();
+        s.stamp = sample_time(m.timestamp_sample);
         s.p = local + offset;
         s.v = frames.to_map(Vec3(m.vx, m.vy, m.vz));
-        s.q = attitude;
+        s.q = attitude_at(s.stamp);
         odom_pub_->publish(uav_autopilot::from_odom(s, "map", name + "/base_link"));
     }
 
@@ -252,8 +278,12 @@ private:
     uav_autopilot::Px4Frames frames;
     Vec3 start_position = Vec3::Zero();
     Vec3 offset = Vec3::Zero();
-    uav_core::Quat attitude = uav_core::Quat::Identity();
-    bool has_attitude = false;
+    struct Attitude
+    {
+        double stamp = -1.0;
+        uav_core::Quat q = uav_core::Quat::Identity();
+    };
+    Attitude last, before; // 最近两次的姿态
     bool has_position = false;
     bool has_status = false;
     bool valid = false;

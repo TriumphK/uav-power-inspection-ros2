@@ -4,7 +4,6 @@ from launch import LaunchDescription
 from launch_ros.actions import Node
 # 参数声明与获取
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
-from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 # 获取功能包下share目录路径
 from ament_index_python.packages import get_package_share_directory
@@ -58,6 +57,9 @@ def nodes(context):
             parameters=[os.path.join(share, "config", "fleet.yaml"), sim_time, fleet],
             output="screen"
         ))
+    if get("rviz") == "true":
+        view = "line.rviz" if hasattr(site, "standoff") else "station.rviz"
+        out.append(Node(package="rviz2", executable="rviz2", arguments=["-d", os.path.join(share, "rviz", view)], parameters=[sim_time], output="log"))
     return out
 
 def generate_launch_description():
@@ -71,16 +73,7 @@ def generate_launch_description():
     use_sim_time = DeclareLaunchArgument(name="use_sim_time", default_value="true")
     rviz = DeclareLaunchArgument(name="rviz", default_value="false")
 
-    rviz_node = Node(
-        package="rviz2",
-        executable="rviz2",
-        arguments=["-d", os.path.join(get_package_share_directory("uav_fleet"), "rviz", "fleet.rviz")],
-        parameters=[{"use_sim_time": True}],
-        condition=IfCondition(LaunchConfiguration("rviz")),
-        output="screen"
-    )
-
     ld = LaunchDescription([uavs, first, model, site, avoid, manager, landing_policy, use_sim_time, rviz,
-                            OpaqueFunction(function=nodes), rviz_node])
+                            OpaqueFunction(function=nodes)])
 
     return ld

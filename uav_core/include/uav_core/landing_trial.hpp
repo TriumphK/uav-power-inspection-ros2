@@ -27,6 +27,9 @@ struct LandingCase
     double telemetry_error = 0.5; // 平台自己报告的位置差多少 m
     double miss = 0.05;    // 标识漏检
     double latency = 0.09; // s
+    // 飞控跟得快不快。PX4 默认的参数比内置飞控慢：速度环 1.8，姿态环 6.5
+    double vel_gain = ControllerGains().vel_xy; // 1/s
+    double att_gain = ControllerGains().att;    // 1/s
 
     // 随机出一道题。moving：平台走不走；level：0 到 1，越大越难
     static LandingCase sample(uint64_t seed, bool moving, double level = 1.0)
@@ -52,6 +55,8 @@ struct LandingCase
             c.path_size = c.motion == PlatformSim::Motion::Line ? r.uniform(8.0, 20.0) : r.uniform(2.0, 6.0);
             c.deck = r.uniform(0.3, 0.6);
         }
+        c.vel_gain = r.uniform(1.6, 3.6);
+        c.att_gain = r.uniform(6.0, 9.5);
         return c;
     }
 };
@@ -94,6 +99,10 @@ inline LandingResult run_landing(const LandingCase& c, std::shared_ptr<LandingGu
     const double b = w.random.uniform(0.0, 2.0 * kPi);
     const Vec3 from(c.start_range * std::cos(b), c.start_range * std::sin(b), c.deck + w.random.uniform(3.0, 6.0));
     w.add_uav(c.airframe, Vec3(from.x(), from.y(), c.airframe.leg_height), w.random.uniform(-kPi, kPi));
+    ControllerGains& gains = w.uavs[0].autopilot.flight_controller().gains;
+    gains.vel_xy = c.vel_gain;
+    gains.vel_i_xy = 0.25 * c.vel_gain;
+    gains.att = c.att_gain;
 
     AgentConfig config;
     config.radius = c.airframe.radius;

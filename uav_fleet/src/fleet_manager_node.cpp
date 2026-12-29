@@ -134,6 +134,7 @@ private:
             m.lifetime = rclcpp::Duration::from_seconds(1.0);
             return m;
         };
+        const double zoom = map.indoor ? 1.0 : 2.5; // 室外地方大，飞机画大一点才看得见
         for (const auto& [id, s] : states)
         {
             const bool in = s.mode == uav_interfaces::msg::UavState::FORMATION;
@@ -141,23 +142,23 @@ private:
             const std::array<float, 4> color = in ? std::array<float, 4>{0.2F, 0.6F, 1.0F, 1.0F}
                                               : alone ? std::array<float, 4>{1.0F, 0.6F, 0.1F, 1.0F}
                                                       : std::array<float, 4>{0.7F, 0.7F, 0.7F, 1.0F};
-            auto body = make("uav", id, Marker::CYLINDER, 2.0 * s.radius, 2.0 * s.radius, 0.12, color);
+            auto body = make("uav", id, Marker::CYLINDER, 2.0 * zoom * s.radius, 2.0 * zoom * s.radius, 0.12 * zoom, color);
             body.pose.position = s.position;
             all.markers.push_back(body);
-            auto nose = make("nose", id, Marker::ARROW, 1.8 * s.radius, 0.08, 0.08, color);
+            auto nose = make("nose", id, Marker::ARROW, 1.8 * zoom * s.radius, 0.08 * zoom, 0.08 * zoom, color);
             nose.pose.position = s.position;
             nose.pose.orientation.w = std::cos(0.5 * s.yaw);
             nose.pose.orientation.z = std::sin(0.5 * s.yaw);
             all.markers.push_back(nose);
-            auto text = make("text", id, Marker::TEXT_VIEW_FACING, 0.0, 0.0, 0.5, {1.0F, 1.0F, 1.0F, 1.0F});
+            auto text = make("text", id, Marker::TEXT_VIEW_FACING, 0.0, 0.0, 0.5 * zoom, {1.0F, 1.0F, 1.0F, 1.0F});
             text.pose.position = s.position;
-            text.pose.position.z += 0.7;
+            text.pose.position.z += 0.7 * zoom;
             text.text = std::to_string(id) + " " + s.mode_name;
             all.markers.push_back(text);
         }
         for (const auto& s : r.slots)
         {
-            auto slot = make("slot", s.id, Marker::SPHERE, 0.25, 0.25, 0.25, {0.3F, 1.0F, 0.4F, 0.6F});
+            auto slot = make("slot", s.id, Marker::SPHERE, 0.25 * zoom, 0.25 * zoom, 0.25 * zoom, {0.3F, 1.0F, 0.4F, 0.6F});
             uav_fleet::from_vec(s.p, slot.pose.position);
             all.markers.push_back(slot);
         }

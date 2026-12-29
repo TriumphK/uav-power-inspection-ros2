@@ -1,6 +1,3 @@
-[{"name": "shot_line", "run": "shot", "env": "WHAT=line"},
- {"name": "shot_room", "run": "shot", "env": "WHAT=room"},
- {"name": "shot_land", "run": "shot", "env": "WHAT=land"},
- {"name": "shot_rviz", "run": "shot", "env": "WHAT=rviz"},
- {"name": "see", "run": "shot", "env": "WHAT=see"},
- {"name": "room1", "run": "room", "env": "UAVS=1 PICK=cabinet"}]
+[{"name": "px4_log", "run": "px4", "env": "PX4=1 LANDLOG=1 UAVS=1 ITEMS='platform' TRIALARGS='--speeds 1.0' PX4LINES=1"},
+ {"name": "gz_log", "run": "fly", "env": "LANDLOG=1 UAVS=1 ITEMS='platform' TRIALARGS='--speeds 1.0'"},
+ {"name": "shot_rviz", "run": "shot", "env": "WHAT=rviz"}]

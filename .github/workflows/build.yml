@@ -33,6 +33,7 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           source install/setup.bash
+          export AMENT_CPPCHECK_ALLOW_SLOW_VERSIONS=1    # Ubuntu 24.04 带的 cppcheck 版本，默认会跳过
           colcon test
           colcon test-result --all | grep -v " 0 tests" || true
           colcon test-result --verbose
