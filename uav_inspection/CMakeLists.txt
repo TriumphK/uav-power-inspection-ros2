@@ -17,6 +17,8 @@ install(DIRECTORY
   DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_missions test/test_missions.py TIMEOUT 120)
 
   find_package(ament_lint_auto REQUIRED)
   # 大括号和缩进沿用 Learning_ROS2_Foxy_FromZXZ 的写法（见仓库根目录 .clang-format），

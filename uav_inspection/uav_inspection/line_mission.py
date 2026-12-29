@@ -141,16 +141,18 @@ class LineMission(Mission):
                     self.jobs.task_done()
 
     def close_up(self, jobs):
-        """脱队，一个一个抵近看，最后归队"""
+        """脱队，一个一个抵近看，没看清的再看一次，最后归队。温度等这一批都看完了再互相比"""
         uav = self.scout
         self.say(f'uav{uav} 脱队，抵近看 {"、".join(s.id for s, _ in jobs)}')
-        done = set()
-        for tries in range(2):
-            left = [(s, t) for s, t in jobs if s.id not in done]
-            if not left:
+        left = {(s.id, t) for s, doubt in jobs for t in doubt}      # 还没有看成的
+        heats = []
+        for _ in range(2):
+            todo = [(s, [t for t in doubt if (s.id, t) in left]) for s, doubt in jobs]
+            todo = [(s, doubt) for s, doubt in todo if doubt]
+            if not todo:
                 break
             points = []
-            for s, _ in left:
+            for s, _ in todo:
                 p, yaw = self.site.view_of(s.id, self.site.closeup)
                 points.append(waypoint(*p, yaw, 9.0))       # 停 9 s，够拍两张、算完
             flight = self.client.fly_path(uav, points, rejoin=True)
@@ -163,17 +165,25 @@ class LineMission(Mission):
                 if flight.done:
                     break
                 seen = flight.reached
-                s, doubt = left[seen - 1]
+                s, doubt = todo[seen - 1]
                 for r in self.look(uav, s.tower, [s.id], doubt, close=True):
-                    if r.task == 'temperature' and r.level != UNKNOWN:
-                        self.judge_heat(r, s)
-                    if r.level == UNKNOWN and tries == 0:
+                    if r.level == UNKNOWN:
                         continue
-                    done.add(s.id)
-                    self.confirm(s, r)
-        for s, doubt in jobs:           # 最后还是没有看成的，用第一次的结果
-            if s.id not in done:
-                for t in doubt:
+                    left.discard((s.id, r.task))
+                    if r.task == 'temperature':
+                        heats.append((s, r))
+                    else:
+                        self.confirm(s, r)
+        for s, r in heats:          # 第一遍没有看到的，先补上，再一起比
+            before = self.first[s.id].get('temperature')
+            if before is None or before.level == UNKNOWN:
+                self.first[s.id]['temperature'] = r
+        for s, r in heats:
+            self.judge_heat(r, s)
+            self.confirm(s, r)
+        for s, doubt in jobs:       # 最后还是没有看成的，用第一次的结果
+            for t in doubt:
+                if (s.id, t) in left:
                     self.conclude(self.first[s.id].get(t) or self.unknown(uav, s.tower, s.id, t, '没有看到'))
         self.client.wait(lambda: self.client.mode(uav) in (UavState.FORMATION, UavState.HOLD, UavState.RETURN, UavState.LANDED), 120.0, 900.0)
         if self.client.mode(uav) == UavState.FORMATION:

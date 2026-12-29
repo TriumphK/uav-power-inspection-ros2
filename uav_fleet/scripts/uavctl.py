@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import math
+import re
 import sys
 import time
 
@@ -16,7 +17,7 @@ from uav_interfaces.srv import UavCommand
     ---航点写成 x,y,z，后面可以加 @停几秒 和 /朝向（度），例如 20,0,8@3/90
     ---例子：uavctl.py form vee --uavs 1 2 3
              uavctl.py move 30,0,8 30,20,8@3
-             uavctl.py task 2 10,-15,6@5 --rejoin
+             uavctl.py task 2 -22,-12,5@3 --rejoin
              uavctl.py home
 """
 
@@ -86,7 +87,9 @@ def main():
     p = sub.add_parser('land', help='一架降落')
     p.add_argument('uav', type=int)
     p.add_argument('pad', nargs='?', default='', help='停机坪的名字，不写就是原地')
-    args, ros_args = parser.parse_known_args()
+    # 第一个坐标是负数的航点，例如 -8,12,11，前面加个空格，不然会被当成选项
+    argv = [' ' + a if re.match(r'-[0-9.]+,', a) else a for a in sys.argv[1:]]
+    args, ros_args = parser.parse_known_args(argv)
 
     rclpy.init(args=ros_args)
     node = Node('uavctl')

@@ -3,6 +3,7 @@ import math
 import os
 import threading
 import time
+import traceback
 from collections import deque
 
 import numpy as np
@@ -28,7 +29,7 @@ from uav_sites import load_site
     机载识别节点，每架一个：收到 inspect 请求，等飞机停稳，拍几张，当场算完，答复结果
     ---没有请求时什么都不订阅，几乎不占机载电脑，Gazebo 也不渲染相机
     ---时间都用图像、定位自己带的，不订阅 /clock（仿真里它每秒 250 次，Python 光收它就要占半个核）
-    ---原图留在机载电脑的 folder 里，答复里只有结果，有问题的附一张小图
+    ---有问题的裁一张图留在机载电脑的 folder 里；答复里只有结果，再附一张更小的图
 """
 
 
@@ -59,6 +60,7 @@ class InspectorNode(Node):
         self.subscriptions_on = []
         self.last_request = -1e9
         self.busy = False
+        self.switch = threading.Lock()      # 关相机的时候正好来了请求，要等关完再开
 
         self.stream = ReentrantCallbackGroup()
         self.create_service(Inspect, 'inspect', self.on_inspect, callback_group=MutuallyExclusiveCallbackGroup())
@@ -98,8 +100,9 @@ class InspectorNode(Node):
                     q.clear()
 
     def on_timer(self):
-        if not self.busy and time.monotonic() - self.last_request > self.idle_time:
-            self.cameras(False)
+        with self.switch:
+            if not self.busy and time.monotonic() - self.last_request > self.idle_time:
+                self.cameras(False)
 
     def pose_at(self, stamp):
         """拍照那一刻的位姿；定位还没有来就返回 None"""
@@ -118,9 +121,10 @@ class InspectorNode(Node):
         wall = time.monotonic()
         while self.newest() is None and time.monotonic() - wall < 10.0 and rclpy.ok():
             time.sleep(0.02)
-        start = self.newest()
-        while start is not None and len(frames) < self.shots and self.newest() - start < timeout and time.monotonic() - wall < 120.0 and rclpy.ok():
+        start = now = self.newest()
+        while now is not None and len(frames) < self.shots and now - start < timeout and time.monotonic() - wall < 120.0 and rclpy.ok():
             time.sleep(0.02)
+            now = self.newest()
             with self.lock:
                 front, thermal = list(self.images['front']), list(self.images['thermal'])
             if 'front' not in self.infos or (need_thermal and 'thermal' not in self.infos):
@@ -160,9 +164,10 @@ class InspectorNode(Node):
 
     # ---------- 答复 ----------
     def on_inspect(self, request, response):
-        self.busy = True
-        try:
+        with self.switch:
+            self.busy = True
             self.cameras(True)
+        try:
             need_thermal = any(t in ('temperature', 'person') for t in request.tasks)
             frames, response.raw_bytes = self.take(need_thermal)
             response.images = len(frames) * (2 if need_thermal else 1)
@@ -173,8 +178,9 @@ class InspectorNode(Node):
             for f in findings:
                 response.results.append(self.to_message(f, request, self.newest()))
             response.success = True
-        except (KeyError, StopIteration, ValueError) as e:
-            response.message = f'请求有问题：{e!r}'
+        except Exception as e:      # 这一次没有看成，节点还要接着用
+            response.message = f'没有看成：{e!r}'
+            self.get_logger().error(traceback.format_exc())
         finally:
             self.last_request = time.monotonic()
             self.busy = False

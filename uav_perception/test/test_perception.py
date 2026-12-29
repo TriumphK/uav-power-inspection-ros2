@@ -45,6 +45,9 @@ def test_clamp_rules():
     assert level(120.0, [24.0, 24.0]) == thermal.CRITICAL       # δ = 96%，而且超过 100 度
     assert level(99.0, [22.0, 22.0]) == thermal.SERIOUS         # δ = 97%，没有超过 100 度
     assert level(145.0, [130.0, 130.0]) == thermal.CRITICAL
+    assert level(40.0, []) == thermal.UNKNOWN                   # 热了不少，又没有别的相可以比，要人去看
+    assert level(30.0, []) == thermal.NORMAL
+    assert level(105.0, []) == thermal.SERIOUS
 
 
 def test_surface_rules():

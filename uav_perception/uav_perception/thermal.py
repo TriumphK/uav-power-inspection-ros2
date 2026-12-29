@@ -39,6 +39,7 @@ def judge_clamp(hot, others, ambient, rules):
     """
         线夹热不热。hot 是这一相，others 是别的相，返回 (等级, 相对温差 δ, 说明)
         ---别的相取中位数，有两相一起热也不容易被带偏
+        ---比环境热不少，又没有别的相可以比，就是“没看清”，要人去看
     """
     normal = float(np.median(others)) if len(others) else None
     rise = hot - ambient
@@ -54,8 +55,8 @@ def judge_clamp(hot, others, ambient, rules):
         level = NOTICE
     text = f'{hot:.1f} 度，环境 {ambient:.1f} 度'
     if normal is not None:
-        text += f'，别的相 {normal:.1f} 度，相对温差 {100.0 * ratio:.0f}%'
-    return level, ratio, text
+        return level, ratio, text + f'，别的相 {normal:.1f} 度，相对温差 {100.0 * ratio:.0f}%'
+    return (UNKNOWN if level == NORMAL else level), ratio, text + '，没有别的相可以比'
 
 
 def judge_surface(hot, others, around, rules):
