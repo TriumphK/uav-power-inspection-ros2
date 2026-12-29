@@ -1,3 +1,4 @@
-[{"name": "px4_fast_rl", "run": "px4", "env": "PX4=1 LANDLOG=all RL=1 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 1.5 1.5' SIMARGS='wind:=5.0' PX4LINES=1"},
- {"name": "px4_fast", "run": "px4", "env": "PX4=1 LANDLOG=all UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 1.5 1.5' SIMARGS='wind:=5.0' PX4LINES=1"},
- {"name": "gz_fast_rl", "run": "fly", "env": "LANDLOG=all RL=1 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 1.5 1.5' SIMARGS='wind:=5.0'"}]
+[{"name": "px4_fast_a", "run": "px4", "env": "PX4=1 LANDLOG=all UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 1.5 1.5 1.5 1.5' SIMARGS='wind:=5.0' PX4LINES=1"},
+ {"name": "px4_fast_b", "run": "px4", "env": "PX4=1 LANDLOG=all UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 1.5 1.5 1.5 1.5' SIMARGS='wind:=5.0 wind_yaw:=0.0' PX4LINES=1"},
+ {"name": "px4_fast_rl_a", "run": "px4", "env": "PX4=1 RL=1 LANDLOG=all UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 1.5 1.5 1.5 1.5' SIMARGS='wind:=5.0' PX4LINES=1"},
+ {"name": "px4_fast_rl_b", "run": "px4", "env": "PX4=1 RL=1 LANDLOG=all UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 1.5 1.5 1.5 1.5' SIMARGS='wind:=5.0 wind_yaw:=0.0' PX4LINES=1"}]
