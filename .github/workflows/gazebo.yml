@@ -42,6 +42,9 @@ jobs:
           rosdep install --from-paths src --ignore-src -r -y --rosdistro jazzy > /tmp/rosdep.log 2>&1 || (tail -50 /tmp/rosdep.log; exit 1)
           grep -iE "cannot locate|no definition|not have been" /tmp/rosdep.log || true
           apt-get install -y xvfb imagemagick libgl1-mesa-dri procps python3-pil ros-jazzy-rmw-cyclonedds-cpp > /tmp/apt.log 2>&1 || tail -20 /tmp/apt.log
+      - name: px4
+        if: contains(matrix.env, 'PX4=1')
+        run: bash src/uav-power-inspection-ros2/ci/px4.sh
       - name: build
         run: |
           source /opt/ros/jazzy/setup.bash

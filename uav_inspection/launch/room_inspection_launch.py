@@ -34,7 +34,7 @@ def setup(context):
         # 认停机坪的标识
         include("uav_landing", "landing_marker_launch.py", common),
         # 机载识别
-        include("uav_perception", "inspector_launch.py", common + [("folder", get("folder"))]),
+        include("uav_perception", "inspector_launch.py", [(k, v) for k, v in common if k != "use_sim_time"] + [("folder", get("folder"))]),
     ]
     if get("start") == "true":
         out.append(Node(

@@ -23,7 +23,7 @@ def nodes(context):
         executable="inspector_node.py",
         namespace=f"uav{i}",
         parameters=[config, {"id": i, "site_file": site, "folder": get("folder"), "shots": int(get("shots")),
-                             "save_normal": get("save_normal") == "true", "use_sim_time": get("use_sim_time") == "true"}],
+                             "save_normal": get("save_normal") == "true"}],
         output="screen"
     ) for i in range(first, first + int(get("uavs")))]
 
@@ -36,6 +36,5 @@ def generate_launch_description():
         DeclareLaunchArgument(name="folder", default_value="", description="图片存在哪里, 空着就是 ~/uav_inspection"),
         DeclareLaunchArgument(name="shots", default_value="2", description="每次看几张"),
         DeclareLaunchArgument(name="save_normal", default_value="false", description="true: 正常的也留图"),
-        DeclareLaunchArgument(name="use_sim_time", default_value="true"),
     ]
     return LaunchDescription(args + [OpaqueFunction(function=nodes)])

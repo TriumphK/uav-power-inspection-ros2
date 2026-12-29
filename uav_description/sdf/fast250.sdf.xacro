@@ -86,7 +86,7 @@
         <xacro:paint r="0.9" g="0.65" b="0.1"/>
       </visual>
       <visual name="payload">
-        <pose>0.072 0 0.012 0 0 0</pose>
+        <pose>0.142 0 0.000 0 0 0</pose>
         <geometry><box><size>0.022 0.09 0.024</size></box></geometry>
         <xacro:paint r="0.6" g="0.62" b="0.65"/>
       </visual>
@@ -119,9 +119,14 @@
       </collision>
 
       <xacro:autopilot_sensors gps="$(arg gps)"/>
-      <!-- 室内离得近，水平视角 70 度 -->
-      <xacro:camera name="front" uav="$(arg name)" pose="0.09 0.02 0.012 0 0 0" width="480" height="360" fov="1.222" rate="$(arg camera_rate)" far="40" near="0.05"/>
-      <xacro:thermal_camera uav="$(arg name)" pose="0.09 -0.02 0.012 0 0 0" width="320" height="240" fov="1.222" rate="$(arg camera_rate)" far="40"/>
+      <visual name="boom">
+        <pose>0.10 0 0.000 0 0 0</pose>
+        <geometry><box><size>0.07 0.016 0.006</size></box></geometry>
+        <xacro:paint r="0.1" g="0.1" b="0.1"/>
+      </visual>
+      <!-- 室内离得近，水平视角 70 度。相机往前伸一点，桨保护不会挡住 -->
+      <xacro:camera name="front" uav="$(arg name)" pose="0.158 0.02 0.000 0 0 0" width="480" height="360" fov="1.222" rate="$(arg camera_rate)" far="40" near="0.05"/>
+      <xacro:thermal_camera uav="$(arg name)" pose="0.158 -0.02 0.000 0 0 0" width="320" height="240" fov="1.222" rate="$(arg camera_rate)" far="40"/>
       <xacro:camera name="down" uav="$(arg name)" pose="0 0 -0.045 0 1.5707963 0" width="640" height="480" fov="1.571" rate="$(arg down_rate)" format="L8" far="15" near="0.02"/>
     </link>
     <xacro:small_rotor i="0" x="${arm}" y="${-arm}" dir="ccw"/>

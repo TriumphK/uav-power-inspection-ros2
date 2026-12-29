@@ -25,6 +25,9 @@ s_room(){ sec 小室巡检 $UAVS; load; up sim ros2 launch uav_simu station_worl
 
 s_line(){ sec 巡线 $UAVS; load; up sim ros2 launch uav_simu line_world_launch.py uavs:=${UAVS:-3} gui:=false folder:=/tmp/world $SIMARGS; sleep 20; timeout 120 python3 $CI/snap.py /uav1/front/image /uav1/thermal/image /uav1/down/image
   up task ros2 launch uav_inspection line_inspection_launch.py uavs:=${UAVS:-3} folder:=$OUT/report; for i in $(seq ${LIMIT:-1000}); do sleep 5; [ -f $OUT/report/report.md ] && break; done; sleep 3
-  ros2 run uav_inspection score_report.py $OUT/report/report.json /tmp/world/truth.yaml $SITES/line_220kv.yaml; sed -n '/## 机载电脑/,$p' $OUT/report/report.md; say task "inspector_node|landing_marker_node" 100; tail -3 $OUT/load.log; errs sim task; img $(ls $OUT/report/images/* | head -${IMGS:-8}); down; }
+  ros2 run uav_inspection score_report.py $OUT/report/report.json /tmp/world/truth.yaml $SITES/line_220kv.yaml; sed -n '/## 机载电脑/,$p' $OUT/report/report.md; say task "inspector_node|landing_marker_node" 100; tail -3 $OUT/load.log; errs sim task; img $(ls $OUT/report/images/*${PICK}* | head -${IMGS:-8}); down; }
+
+# PX4 自己的输出
+s_px4(){ sec PX4 $UAVS; SIMARGS="flight:=px4 $SIMARGS" KEEP=1 s_fly; echo '--- px4'; grep -hE "\[px4" $OUT/sim.log | sed 's/\x1b\[[0-9;]*m//g' | grep -vE "^\s*$" | cut -c1-200 | head -${PX4LINES:-150}; grep -hE "px4_autopilot_node" $OUT/sim.log | cut -c1-220 | tail -30; }
 
 for s in "$@"; do "s_$s"; done

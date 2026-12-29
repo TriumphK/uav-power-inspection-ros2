@@ -193,8 +193,15 @@ class Trial:
         p = next(k for k in self.site.pads if k.name == name)
         return lambda: (*p.position, p.yaw)
 
+    def airborne(self, uav):
+        """停在地上的先起飞"""
+        if self.client.mode(uav) == UavState.LANDED:
+            self.client.takeoff(uav, 1.6 if self.site.map().indoor else 5.0)
+            self.client.wait(lambda: self.client.mode(uav) == UavState.HOLD, 40.0, 600.0)
+
     def pad_item(self):
         uav = self.uavs[0]
+        self.airborne(uav)
         name = 'H9' if any(p.name == 'H9' for p in self.site.pads) else 'H1'
         size = next(p.size for p in self.site.pads if p.name == name)
         self.land_on(uav, name, self.fixed(name), f'{uav} 号落到 {name}', 0.25 * size)
@@ -217,9 +224,7 @@ class Trial:
         for speed in self.args.speeds:
             plans += [('line', speed, self.args.size, f'直着走 {speed:g} m/s'), ('circle', speed, self.args.size, f'绕圈 {speed:g} m/s')]
         for motion, speed, size, title in plans:
-            if self.client.mode(uav) == UavState.LANDED:
-                self.client.takeoff(uav, 1.6 if self.site.map().indoor else 5.0)
-                self.client.wait(lambda: self.client.mode(uav) == UavState.HOLD, 40.0, 600.0)
+            self.airborne(uav)
             self.set_motion(motion, speed, size)
             self.client.sleep(3.0)
             self.land_on(uav, self.pad.name, self.deck, f'{uav} 号落到平台上，平台{title}', 0.3 * self.pad.size)
@@ -227,9 +232,8 @@ class Trial:
 
     def home(self):
         for u in self.uavs:         # 停在别处的先起飞
-            if self.client.mode(u) == UavState.LANDED and math.dist(self.truth[u][:2], self.fixed(f'H{u}')()[:2]) > 0.5:
-                self.client.takeoff(u, 1.6 if self.site.map().indoor else 5.0)
-                self.client.wait(lambda u=u: self.client.mode(u) == UavState.HOLD, 40.0, 600.0)
+            if math.dist(self.truth[u][:2], self.fixed(f'H{u}')()[:2]) > 0.5:
+                self.airborne(u)
         self.client.home(self.uavs)
         for u in self.uavs:
             if self.client.mode(u) in (UavState.HOLD, UavState.FLY, UavState.TASK):

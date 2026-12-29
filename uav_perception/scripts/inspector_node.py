@@ -7,6 +7,7 @@ from collections import deque
 
 import numpy as np
 from ament_index_python.packages import get_package_share_directory
+from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Point
 from nav_msgs.msg import Odometry
 import rclpy
@@ -25,7 +26,8 @@ from uav_sites import load_site
 
 """
     机载识别节点，每架一个：收到 inspect 请求，等飞机停稳，拍几张，当场算完，答复结果
-    ---没有请求时不订阅图像，不占机载电脑，Gazebo 也不渲染相机
+    ---没有请求时什么都不订阅，几乎不占机载电脑，Gazebo 也不渲染相机
+    ---时间都用图像、定位自己带的，不订阅 /clock（仿真里它每秒 250 次，Python 光收它就要占半个核）
     ---原图留在机载电脑的 folder 里，答复里只有结果，有问题的附一张小图
 """
 
@@ -43,7 +45,7 @@ class InspectorNode(Node):
                        'thermal': self.declare_parameter('thermal', [0.17, -0.02, -0.035]).value}
         self.shots = self.declare_parameter('shots', 2).value               # 每次看几张
         self.steady_speed = self.declare_parameter('steady_speed', 0.35).value   # 慢于多少 m/s 才拍
-        self.idle_time = self.declare_parameter('idle_time', 3.0).value     # 多久没有请求就关相机 s
+        self.idle_time = self.declare_parameter('idle_time', 5.0).value     # 多久没有请求就关相机 s，真的时间
         self.save_normal = self.declare_parameter('save_normal', False).value    # 正常的也留图
         folder = self.declare_parameter('folder', '').value or os.path.expanduser('~/uav_inspection')
         ambient = self.declare_parameter('ambient', float('nan')).value     # 环境温度，不知道就从图里估
@@ -59,13 +61,14 @@ class InspectorNode(Node):
         self.busy = False
 
         self.stream = ReentrantCallbackGroup()
-        self.create_subscription(Odometry, 'odom', self.on_odom, qos_profile_sensor_data, callback_group=self.stream)
         self.create_service(Inspect, 'inspect', self.on_inspect, callback_group=MutuallyExclusiveCallbackGroup())
         self.create_timer(0.5, self.on_timer, callback_group=MutuallyExclusiveCallbackGroup())
         self.get_logger().info(f'uav{self.id} inspector is ready.')
 
-    def now(self):
-        return self.get_clock().now().nanoseconds * 1e-9
+    def newest(self):
+        """最近一次定位的时间，没有收到就是 None"""
+        with self.lock:
+            return self.odoms[-1][0] if self.odoms else None
 
     # ---------- 图像 ----------
     def on_odom(self, msg):
@@ -80,6 +83,7 @@ class InspectorNode(Node):
 
     def cameras(self, on):
         if on and not self.subscriptions_on:
+            self.subscriptions_on = [self.create_subscription(Odometry, 'odom', self.on_odom, qos_profile_sensor_data, callback_group=self.stream)]
             for name in ('front', 'thermal'):
                 self.subscriptions_on += [
                     self.create_subscription(Image, f'{name}/image', lambda m, n=name: self.on_image(n, m), 2, callback_group=self.stream),
@@ -89,11 +93,12 @@ class InspectorNode(Node):
                 self.destroy_subscription(s)
             self.subscriptions_on = []
             with self.lock:
+                self.odoms.clear()
                 for q in self.images.values():
                     q.clear()
 
     def on_timer(self):
-        if not self.busy and self.now() - self.last_request > self.idle_time:
+        if not self.busy and time.monotonic() - self.last_request > self.idle_time:
             self.cameras(False)
 
     def pose_at(self, stamp):
@@ -110,8 +115,11 @@ class InspectorNode(Node):
     def take(self, need_thermal, timeout=8.0):
         """等停稳以后拍几组，一组是时间最接近的一张可见光、一张红外"""
         frames, used, raw = [], set(), 0
-        start, wall = self.now(), time.time()
-        while len(frames) < self.shots and self.now() - start < timeout and time.time() - wall < 120.0 and rclpy.ok():
+        wall = time.monotonic()
+        while self.newest() is None and time.monotonic() - wall < 10.0 and rclpy.ok():
+            time.sleep(0.02)
+        start = self.newest()
+        while start is not None and len(frames) < self.shots and self.newest() - start < timeout and time.monotonic() - wall < 120.0 and rclpy.ok():
             time.sleep(0.02)
             with self.lock:
                 front, thermal = list(self.images['front']), list(self.images['thermal'])
@@ -163,12 +171,12 @@ class InspectorNode(Node):
                 return response
             findings, response.compute_ms = self.inspector.inspect(frames, list(request.items), list(request.tasks))
             for f in findings:
-                response.results.append(self.to_message(f, request))
+                response.results.append(self.to_message(f, request, self.newest()))
             response.success = True
         except (KeyError, StopIteration, ValueError) as e:
             response.message = f'请求有问题：{e!r}'
         finally:
-            self.last_request = self.now()
+            self.last_request = time.monotonic()
             self.busy = False
         if response.success:
             self.get_logger().info(f'uav{self.id} {request.area} {" ".join(request.items)}: {len(response.results)} results, '
@@ -177,9 +185,9 @@ class InspectorNode(Node):
             self.get_logger().warn(response.message)
         return response
 
-    def to_message(self, f, request):
+    def to_message(self, f, request, stamp):
         m = InspectionResult()
-        m.header.stamp = self.get_clock().now().to_msg()
+        m.header.stamp = Time(sec=int(stamp), nanosec=int((stamp % 1.0) * 1e9))
         m.header.frame_id = 'map'
         m.uav, m.area, m.item, m.task, m.level = self.id, request.area, f.item, f.task, f.level
         m.value, m.around, m.unit, m.text = float(f.value), float(f.around), f.unit, f.text
@@ -187,7 +195,7 @@ class InspectorNode(Node):
         m.position = Point(x=float(f.position[0]), y=float(f.position[1]), z=float(f.position[2]))
         if f.picture is not None and (f.level != NORMAL or f.task == 'temperature' or self.save_normal):
             os.makedirs(self.folder, exist_ok=True)
-            name = f'{int(self.now() * 1000):09d}_{request.area}_{f.item or "room"}_{f.task}{"_close" if request.close else ""}.jpg'
+            name = f'{int(stamp * 1000):09d}_{request.area}_{f.item or "room"}_{f.task}{"_close" if request.close else ""}.jpg'
             m.image = os.path.join(self.folder, name)
             with open(m.image, 'wb') as out:
                 out.write(thumbnail(f.picture, 10000, 88))
