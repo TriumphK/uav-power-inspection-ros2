@@ -131,7 +131,7 @@ class Inspector:
             area = thermal.outline(uv, w, h, margin)
             # 至少要看到大半
             full = (np.ptp(uv[:, 0]) + 2 * margin) * (np.ptp(uv[:, 1]) + 2 * margin)
-            if area is None or (area[2] - area[0]) * (area[3] - area[1]) < 0.35 * full:
+            if area is None or (area[2] - area[0]) * (area[3] - area[1]) < 0.55 * full:
                 continue
             values.append((*thermal.hottest(f.celsius, area), area, f))
         if not values:

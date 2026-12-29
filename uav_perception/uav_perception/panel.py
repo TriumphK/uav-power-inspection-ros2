@@ -73,17 +73,34 @@ class PanelReader:
         state, sure = {}, []
         hsv = cv2.cvtColor(flat, cv2.COLOR_BGR2HSV).astype(float)
         body = float(np.median(hsv[..., 2]))        # 柜面本身有多亮，用来抵消光线的影响
+        # 和柜面颜色不一样的地方：灯、旋钮
+        other = np.abs(flat.astype(float) - np.median(flat.reshape(-1, 3), 0)).max(2) > 0.18 * max(60.0, body)
         for lamp in panel.lamps:
-            u, v = (lamp.x - left) * density, (top - lamp.z) * density
+            u, v = self.settle(other, (lamp.x - left) * density, (top - lamp.z) * density, 0.5 * lamp.size * density)
             value, match = self.lamp(hsv, u, v, 0.5 * lamp.size * density, lamp.color)
             # 亮的灯比柜面亮，颜色也对得上；不亮的灯很暗
             score = value / max(40.0, body)
             state[lamp.name] = score > 0.85 and match
             sure.append(min(1.0, abs(score - 0.85) / 0.35))
         if panel.knob is not None:
-            state['knob'], how = self.knob(flat, panel.knob, density, left, top)
+            r = 0.5 * panel.knob.size * density
+            u, v = self.settle(other, (panel.knob.x - left) * density, (top - panel.knob.z) * density, r)
+            state['knob'], how = self.knob(flat, panel.knob, u, v, r)
             sure.append(how)
         return state, float(min(sure))
+
+    @staticmethod
+    def settle(other, u, v, r):
+        """标识牌小，离它远的地方位置会差几厘米：在附近找和柜面颜色不一样的那一团，以它的中心为准"""
+        for _ in range(3):
+            reach = 1.6 * r
+            x0, x1 = max(0, int(u - reach)), min(other.shape[1], int(u + reach) + 1)
+            y0, y1 = max(0, int(v - reach)), min(other.shape[0], int(v + reach) + 1)
+            ys, xs = np.nonzero(other[y0:y1, x0:x1])
+            if xs.size < 0.4 * np.pi * r * r:
+                break
+            u, v = 0.5 * (x0 + xs.mean() + u), 0.5 * (y0 + ys.mean() + v)
+        return u, v
 
     @staticmethod
     def lamp(hsv, u, v, r, color):
@@ -99,10 +116,9 @@ class PanelReader:
         return value, bool(np.median(np.minimum(gap, 180.0 - gap)) < 16.0)
 
     @staticmethod
-    def knob(flat, knob, density, left, top):
+    def knob(flat, knob, u, v, r):
         """旋钮的白色指针指向哪边：把各个方向上的亮度比一比"""
         gray = cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY).astype(np.float32)
-        u, v, r = (knob.x - left) * density, (top - knob.z) * density, 0.5 * knob.size * density
         angles = np.arange(-180, 180, 5)
         reach = np.linspace(0.3, 0.8, 8) * r
         a = np.radians(angles)[:, None]
