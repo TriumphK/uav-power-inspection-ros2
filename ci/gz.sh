@@ -31,7 +31,7 @@ s_line(){ sec 巡线 $UAVS; load; up sim ros2 launch uav_simu line_world_launch.
   ros2 run uav_inspection score_report.py $OUT/report/report.json /tmp/world/truth.yaml $SITES/line_220kv.yaml; sed -n '/## 机载电脑/,$p' $OUT/report/report.md; say task "inspector_node|landing_marker_node" 100; tail -3 $OUT/load.log; errs sim task; img $(ls $OUT/report/images/*${PICK}* | head -${IMGS:-8}); down; }
 
 # PX4 自己的输出
-s_px4(){ sec PX4 $UAVS $PX4SET; for kv in $PX4SET; do sed -i "/^params:/a\\  ${kv%%=*}: ${kv##*=}" $(ros2 pkg prefix --share uav_autopilot)/config/px4_${MODEL:-x500}.yaml; done; [ -n "$PX4SET" ] && head -12 $(ros2 pkg prefix --share uav_autopilot)/config/px4_${MODEL:-x500}.yaml; SIMARGS="flight:=px4 $SIMARGS" KEEP=1 s_fly; echo '--- px4'; grep -hE "\[px4" $OUT/sim.log | sed 's/\x1b\[[0-9;]*m//g' | grep -vE "^\s*$" | cut -c1-200 | head -${PX4LINES:-150}; grep -hE "px4_autopilot_node" $OUT/sim.log | cut -c1-220 | tail -30; }
+s_px4(){ sec PX4 $UAVS $PX4SET; local F=$(ros2 pkg prefix --share uav_autopilot)/config/px4_${MODEL:-x500}.yaml; for kv in $PX4SET; do sed -i "/^  ${kv%%=*}:/d" $F; sed -i "/^params:/a\\  ${kv%%=*}: ${kv##*=}" $F; done; [ -n "$PX4SET" ] && head -12 $(ros2 pkg prefix --share uav_autopilot)/config/px4_${MODEL:-x500}.yaml; SIMARGS="flight:=px4 $SIMARGS" KEEP=1 s_fly; echo '--- px4'; grep -hE "\[px4" $OUT/sim.log | sed 's/\x1b\[[0-9;]*m//g' | grep -vE "^\s*$" | cut -c1-200 | head -${PX4LINES:-150}; grep -hE "px4_autopilot_node" $OUT/sim.log | cut -c1-220 | tail -30; echo '--- PX4 的警告'; grep -hE "\[px4" $OUT/sim.log | sed 's/\x1b\[[0-9;]*m//g' | grep -E "WARN|ERROR|offsets|bias|Armed|Disarmed" | cut -c1-200 | uniq -c | head -80; }
 
 # 开着界面截图：WHAT=line|room|land
 s_shot(){ sec 截图 $WHAT; load; case $WHAT in

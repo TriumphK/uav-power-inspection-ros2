@@ -15,7 +15,9 @@ ros2 launch uav_landing landing_marker_launch.py uavs:=3
 ros2 run uav_fleet uavctl.py form vee --at -14 0 8
 ```
 
-更多命令见 [uavctl.md](uavctl.md)。
+更多命令见 [uavctl.md](uavctl.md)。加上 `rviz:=true` 看到的，五架排成人字：
+
+![RViz](../../doc/images/rviz.jpg)
 
 ### 参数
 

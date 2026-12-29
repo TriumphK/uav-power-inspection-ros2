@@ -36,5 +36,6 @@ ros2 launch uav_simu gz_world_launch.py site:=/路径/我的线路.yaml scene:=/
 
 ### 常见问题
 - **Gazebo 黑屏、相机没有图像**：多半是显卡驱动。先试 `export LIBGL_ALWAYS_SOFTWARE=1` 用软件渲染，能看到就是驱动的问题
+- **界面一直是黑的，飞机也不动**：Gazebo 默认等界面起来才开始仿真，界面偶尔会卡在启动那一步。关掉重来
 - **仿真很慢**：`gui:=false`、`camera_rate:=2`、`shadows:=false`。四核、没有显卡的电脑，三架大约是真实速度的 0.9 倍
 - **飞机起飞慢一拍、偶尔收不到服务的答复**：电脑很忙时默认的 Fast DDS 会丢。换成 Cyclone DDS：`sudo apt install ros-jazzy-rmw-cyclonedds-cpp`，所有终端 `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`

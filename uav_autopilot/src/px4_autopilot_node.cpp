@@ -259,7 +259,7 @@ private:
                     !valid     ? "PX4 还没有定位" :
                     taken_over ? "已经被人接管" :
                     !in_place  ? "PX4 报告的位置和起点差 " + std::to_string(start_error).substr(0, 4) + " m" :
-                    !checked   ? "PX4 的飞行前检查没有通过" :
+                    !checked   ? "PX4 的飞行前检查没有通过，原因看它的终端或者 QGroundControl" :
                                  "";
         if (linked)
         {

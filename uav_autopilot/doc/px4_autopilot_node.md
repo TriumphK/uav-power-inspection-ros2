@@ -9,6 +9,8 @@
   - 室内：视觉里程计或者动捕给 PX4 的位置本来就是 `map` 里的，`external_position` 设成 `true`
   - 都没有时，按飞机一开始停在 `start_position` 校准，第一次解锁以后不再动。起飞前高度估计还没有稳的话，会带着这个误差飞
 - 没有飞过之前，报告的位置和 `start_position` 差得多就不让起飞
+- 起飞前要等 PX4 自己的飞行前检查通过。这个检查看的是它现在的模式，刚开机是悬停模式，要有卫星定位，所以室内（`external_position`）先不看，切进 offboard 以后再看；没有通过，PX4 不会解锁
+- 没有准备好时，原因写在 `autopilot/state` 和 `/fleet/states` 里，用 `uavctl.py status` 看得到
 
 ### 参数
 

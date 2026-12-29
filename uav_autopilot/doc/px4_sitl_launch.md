@@ -55,5 +55,6 @@ cd .. && colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
 ### 和内置飞控有什么不同
 - 位置由 PX4 自己用仿真的卫星、IMU、磁罗盘、气压计估计
 - 启动慢：开机、对准、卫星定位要十几秒到半分钟
+- 水平速度环调得比 PX4 默认的快（`MPC_XY_VEL_P_ACC` 1.8 → 3.2，`MPC_XY_VEL_I_ACC` 0.4 → 0.8），追会走的平台更准，见[验证情况](../../doc/verification.md)。真机先用默认的，再一点一点加
 - PX4 的参数、飞行记录存在 `~/.local/share/px4/rootfs/几号/`。参数弄乱了就删掉这个目录
 - 可以用 QGroundControl 看，它会自动连上

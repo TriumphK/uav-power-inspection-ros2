@@ -184,7 +184,7 @@ class Trial:
             return c * dx + s * dy, -s * dx + c * dy, p[2] - d[2] - LEG[self.args.model]
 
         first = offset()
-        self.client.sleep(4.0)
+        self.client.sleep(self.args.stay)
         last = offset()
         error, slide = math.hypot(*last[:2]), math.dist(first[:2], last[:2])
         self.add(title, error < limit and abs(last[2]) < 0.06, f'{took:.0f} s，离标识中心 {error:.2f} m，落稳以后又动了 {slide:.2f} m')
@@ -217,8 +217,13 @@ class Trial:
         while not future.done() and time.time() < end:
             time.sleep(0.02)
 
+    def stop_platform(self):
+        """再起飞以前先让平台停下：平台转着弯时，PX4 会把转弯当成陀螺仪的零偏，朝向就不准了，也可能不肯解锁"""
+        self.set_motion('still', 0.0, 3.0)
+        self.client.sleep(3.0)
+
     def platform_item(self):
-        """平台停着、直着走、绕圈，各落一次，每次都再起飞"""
+        """平台停着、直着走、绕圈，各落一次"""
         uav = self.uavs[0]
         plans = [('still', 0.0, 3.0, '停着')]
         for speed in self.args.speeds:
@@ -228,7 +233,7 @@ class Trial:
             self.set_motion(motion, speed, size)
             self.client.sleep(3.0)
             self.land_on(uav, self.pad.name, self.deck, f'{uav} 号落到平台上，平台{title}', 0.3 * self.pad.size)
-        self.set_motion('still', 0.0, 3.0)
+            self.stop_platform()
 
     def home(self):
         for u in self.uavs:         # 停在别处的先起飞
@@ -268,6 +273,7 @@ def main():
                         choices=['form', 'move', 'split', 'single', 'pad', 'platform', 'home'])
     parser.add_argument('--speeds', type=float, nargs='+', default=[0.5, 1.0], help='平台走多快 m/s')
     parser.add_argument('--size', type=float, default=4.0, help='平台走的半径或者长度 m')
+    parser.add_argument('--stay', type=float, default=4.0, help='落下来以后跟着平台走多久 s，看会不会滑走')
     args, ros_args = parser.parse_known_args()
     from uav_simu.gz_setup import find_file
     rclpy.init(args=ros_args)
