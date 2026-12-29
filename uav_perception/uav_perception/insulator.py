@@ -55,35 +55,36 @@ def to_blob(strips):
 def decode(score, discs):
     """
         score 是 (4, 行) 的概率。返回 {'seen', 'missing', 'burnt', 'confidence'}
-        ---先看整串从哪里到哪里，再数缺的、烧的是第几片（从上往下，从 1 数）
+        ---一共几片是知道的，只要找准从哪一行开始、一片占几行：每一种可能都算一下有多像，取最像的
+        ---串外面的吊环、球头有时像“缺了一片”，所以外面看成“不是绝缘子”或者“缺了”都可以，看成好的就不对
     """
-    label = score.argmax(0)
-    rows = np.flatnonzero(label != NONE)
-    step = PITCH // STRIDE
-    out = {'seen': False, 'missing': [], 'burnt': [], 'confidence': 0.0}
-    if rows.size == 0:
-        return out
-    # 最长的一段算是绝缘子串，中间断开一两行不要紧
-    breaks = np.flatnonzero(np.diff(rows) > 3)
-    runs = np.split(rows, breaks + 1)
-    run = max(runs, key=len)
-    start, count = run[0], (run[-1] - run[0] + 1) / step
-    if abs(count - discs) > 2.5:
-        return out      # 长度对不上，说明没有看准
-    pitch = (run[-1] - run[0] + 1) / discs
-    out['seen'] = True
-    # 每一片：它那几行里各种概率加起来，大的算数
-    sure = []
-    for i in range(discs):
-        a, b = start + i * pitch, start + (i + 1) * pitch
-        part = score[:, int(round(a + 0.15 * pitch)):max(int(round(a + 0.15 * pitch)) + 1, int(round(b - 0.15 * pitch)))].mean(1)
-        kind = int(part[1:].argmax()) + 1
-        sure.append(float(part[kind] / max(1e-6, part[1:].sum())))
-        if kind == MISSING:
-            out['missing'].append(i + 1)
-        elif kind == BURNT:
-            out['burnt'].append(i + 1)
-    out['confidence'] = float(np.mean(sorted(sure)[:3]))        # 最没把握的几片
+    rows = score.shape[1]
+    step = PITCH / STRIDE
+    log = np.log(np.maximum(score, 1e-4))
+    outside = np.log(np.maximum(score[NONE] + score[MISSING], 1e-4))
+    total = np.concatenate([[0.0], np.cumsum(outside)])
+    sums = np.concatenate([np.zeros((3, 1)), np.cumsum(log[[GOOD, MISSING, BURNT]], 1)], 1)
+    best = None
+    for pitch in step * np.linspace(0.90, 1.10, 9):
+        for start in np.arange(0.0, 2.0 * EDGE * step + 1e-6, 0.5):
+            if start + discs * pitch > rows:
+                continue
+            cuts = np.round(start + pitch * np.arange(discs + 1)).astype(int)
+            each = sums[:, cuts[1:]] - sums[:, cuts[:-1]]           # (3, 片) 每一片是好的、缺了、烧了，各有多像
+            off = (start + 0.5 * discs * pitch - 0.5 * rows) / step  # 离预计的位置差几片
+            fit = each.max(0).sum() + total[cuts[0]] + total[-1] - total[cuts[-1]] - 0.5 * off * off
+            if best is None or fit > best[0]:
+                best = (fit, cuts, each)
+    _, cuts, each = best
+    kind = each.argmax(0) + 1
+    out = {'seen': False, 'missing': [i + 1 for i in np.flatnonzero(kind == MISSING)],
+           'burnt': [i + 1 for i in np.flatnonzero(kind == BURNT)], 'confidence': 0.0}
+    # 每一片有多大把握，取最没把握的三片平均
+    sure = [float(score[k, a:b].mean()) for k, a, b in zip(kind, cuts[:-1], cuts[1:])]
+    out['confidence'] = float(np.mean(sorted(sure)[:3]))
+    out['seen'] = out['confidence'] > 0.4 and (kind == GOOD).sum() * 2 >= discs
+    if not out['seen']:
+        out['missing'], out['burnt'] = [], []
     return out
 
 

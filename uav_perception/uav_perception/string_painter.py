@@ -112,6 +112,13 @@ def paint(rng, discs, defects=True):
     thin = rng.uniform(0.07, 0.16) * pitch
     (xa, ya), (xc, yc) = at(-1.0), at(discs + 0.8)
     polygon([[xa - thin, ya], [xa + thin, ya], [xc + thin, yc], [xc - thin, yc]], [0.8 * metal] * 3)
+    # 两头的吊环、球头，看起来很像“少了伞裙的一片”，要让网络分得清
+    for low, high in ((-1.7, -0.1), (discs + 0.1, discs + 1.0)):
+        for _ in range(int(rng.integers(0, 3))):
+            x, y = at(rng.uniform(low, high))
+            w, h = rng.uniform(0.12, 0.42) * radius, rng.uniform(0.15, 0.5) * pitch
+            y = min(y, first - h) if low < 0 else max(y, first + discs * pitch + h)
+            polygon([[x - w, y - h], [x + w, y - h], [x + w, y + h], [x - w, y + h]], [metal * rng.uniform(0.7, 1.3)] * 3)
     order = range(discs - 1, -1, -1) if tilt > 0 else range(discs)      # 从上看，上面的挡住下面的
     droop = rng.uniform(0.25, 0.6)
     for i in order:
