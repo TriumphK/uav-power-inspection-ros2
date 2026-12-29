@@ -59,6 +59,11 @@ install(DIRECTORY
   include/
   DESTINATION include/${PROJECT_NAME})
 
+install(DIRECTORY
+  config
+  launch
+  DESTINATION share/${PROJECT_NAME})
+
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_px4_frames test/test_px4_frames.cpp)

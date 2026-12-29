@@ -60,7 +60,7 @@ def background(rng, height, width):
 def paint(rng, discs, defects=True):
     """返回 (一条图, 每一处是什么)。和 cut_strip 拉直出来的一样大"""
     width, height = strip_size(discs)
-    k = 3                                           # 先画大的，再缩小
+    k = 2                                           # 先画大的，再缩小
     picture = background(rng, height * k, width * k)
     # 位置没有对准：左右、上下、大小、歪了一点
     pitch = PITCH * k * rng.uniform(0.92, 1.08)
@@ -80,6 +80,7 @@ def paint(rng, discs, defects=True):
             i, n = int(rng.integers(0, discs)), int(rng.choice([1, 1, 1, 2, 3]))
             state[i:i + n] = MISSING if rng.random() < 0.55 else BURNT
 
+    empty = picture.copy()                          # 只有背景的，后面用来分出哪里是绝缘子串
     radius = pitch * rng.uniform(0.75, 1.15)        # 盘径和片距的比，常见的在 1.5 到 2.2
     kind = rng.random()
     if kind < 0.5:                                  # 玻璃：淡绿、淡蓝
@@ -148,6 +149,18 @@ def paint(rng, discs, defects=True):
         if rng.random() < 0.6 and state[i] == GOOD:  # 反光
             u = rng.uniform(-0.6, 0.6) * radius
             cv2.line(picture, (int(x + u - 0.15 * radius), int(y)), (int(x + u + 0.15 * radius), int(y)), tuple(float(min(1.3, v + 0.35)) for v in base), max(1, int(0.07 * pitch)), cv2.LINE_AA)
+
+    # 横担、导线的影子落在串上，好的几片也会变暗，不能当成烧黑
+    if rng.random() < 0.45:
+        front = np.abs(picture - empty).max(2) > 1e-4
+        v, u = np.mgrid[0:height * k, 0:width * k].astype(np.float32)
+        shade = np.ones((height * k, width * k), np.float32)
+        for _ in range(int(rng.integers(1, 4))):
+            center = first + rng.uniform(-1.0, discs + 1.0) * pitch + rng.uniform(-0.5, 0.5) * (u - x0)
+            thick, soft = rng.uniform(0.2, 3.0) * pitch, rng.uniform(0.02, 0.4) * pitch
+            inside = np.clip((thick - np.abs(v - center)) / soft + 0.5, 0.0, 1.0)
+            shade = np.minimum(shade, 1.0 - inside * (1.0 - rng.uniform(0.38, 0.85)))
+        picture = np.where(front[..., None], picture * shade[..., None], picture).astype(np.float32)
 
     # 离得远，原来的图上一片只有几个像素：先缩到那么小，加上噪声，再放大
     pixels = rng.uniform(4.5, 13.0)                 # 原图上一片多少像素

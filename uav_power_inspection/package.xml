@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>uav_power_inspection</name>
+  <version>0.1.0</version>
+  <description>元功能包：colcon build --packages-up-to uav_power_inspection 编译全部</description>
+  <maintainer email="1327935436@qq.com">zk</maintainer>
+  <license>GPL-3.0-only</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>uav_autopilot</exec_depend>
+  <exec_depend>uav_core</exec_depend>
+  <exec_depend>uav_description</exec_depend>
+  <exec_depend>uav_fleet</exec_depend>
+  <exec_depend>uav_gz_plugins</exec_depend>
+  <exec_depend>uav_inspection</exec_depend>
+  <exec_depend>uav_interfaces</exec_depend>
+  <exec_depend>uav_landing</exec_depend>
+  <exec_depend>uav_perception</exec_depend>
+  <exec_depend>uav_rl_landing</exec_depend>
+  <exec_depend>uav_simu</exec_depend>
+  <exec_depend>uav_sites</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

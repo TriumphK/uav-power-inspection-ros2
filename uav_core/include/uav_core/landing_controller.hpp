@@ -38,7 +38,6 @@ struct LandingConfig
     double approach_height = 3.0; // 在坪面上方多高开始找标识 m
     double align_height = 1.8;    // 对准的高度 m
     double commit_height = 0.32;  // 脚架离坪面这么近时，不再等标识 m
-    double descend_speed = 0.6;   // 下降速度 m/s
     double touch_speed = 0.42;    // 碰到之前的速度 m/s
     double chase_speed = 3.0;     // 追平台最快多少，相对平台 m/s
     double cone = 0.14;           // 允许偏多少：cone + cone_slope * 高度 m
@@ -76,16 +75,30 @@ public:
 };
 
 // 规则法：水平方向按误差比例追，离得远限速；越偏降得越慢
+// 默认的参数是 uav_rl_landing 的 tune_rule 自动调出来的，手调的那一组留在 hand() 里，用来比较
 class RuleGuidance: public LandingGuidance
 {
 public:
-    double gain = 1.5;        // 1/s
-    double damping = 0.12;    // 相对速度的阻尼
-    double speed = 3.0;       // m/s
-    double descend = 0.6;     // m/s
-    double touch = 0.42;      // m/s
-    double slow_height = 1.0; // 这个高度以下慢慢减速 m
-    double tolerance = 0.30;  // 偏多少就停止下降 m
+    double gain = 1.45;        // 1/s
+    double damping = 0.04;     // 相对速度的阻尼
+    double speed = 3.1;        // m/s
+    double descend = 1.0;      // m/s
+    double touch = 0.30;       // m/s
+    double slow_height = 0.38; // 这个高度以下慢慢减速 m
+    double tolerance = 0.47;   // 偏多少就停止下降 m
+
+    static std::shared_ptr<RuleGuidance> hand()
+    {
+        auto g = std::make_shared<RuleGuidance>();
+        g->gain = 1.5;
+        g->damping = 0.12;
+        g->speed = 3.0;
+        g->descend = 0.6;
+        g->touch = 0.42;
+        g->slow_height = 1.0;
+        g->tolerance = 0.30;
+        return g;
+    }
 
     Vec3 velocity(const GuidanceInput& in) override
     {
