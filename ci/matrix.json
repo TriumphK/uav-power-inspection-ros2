@@ -1,1 +1,5 @@
-[{"name": "px4_drift", "run": "px4", "env": "PX4=1 DRIFT=400 UAVS=3 ITEMS='form move home' PX4LINES=400"}]
+[{"name": "px4_3", "run": "px4", "env": "PX4=1 DRIFT=250 UAVS=3 ITEMS='form move split single home' PX4LINES=1"},
+ {"name": "px4_land", "run": "px4", "env": "PX4=1 LANDLOG=1 UAVS=1 ITEMS='pad platform home' TRIALARGS='--speeds 0.5 1.0' PX4LINES=1"},
+ {"name": "px4_land_quick", "run": "px4", "env": "PX4=1 LANDLOG=1 UAVS=1 ITEMS='pad platform home' TRIALARGS='--speeds 0.5 1.0' PX4LINES=1 PX4SET='MPC_XY_VEL_P_ACC=3.2 MPC_XY_VEL_I_ACC=0.8'"},
+ {"name": "px4_indoor", "run": "px4", "env": "PX4=1 DRIFT=120 UAVS=1 WORLD=station SITE=power_station MODEL=fast250 ITEMS='pad platform home' TRIALARGS='--speeds 0.3 --size 1.0' PX4LINES=200"},
+ {"name": "shot_line", "run": "shot", "env": "WHAT=line"}]

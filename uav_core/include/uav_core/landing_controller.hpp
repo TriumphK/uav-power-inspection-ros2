@@ -79,13 +79,13 @@ public:
 class RuleGuidance: public LandingGuidance
 {
 public:
-    double gain = 1.45;        // 1/s
-    double damping = 0.04;     // 相对速度的阻尼
+    double gain = 1.61;        // 1/s
+    double damping = 0.18;     // 相对速度的阻尼
     double speed = 3.1;        // m/s
-    double descend = 1.0;      // m/s
-    double touch = 0.30;       // m/s
-    double slow_height = 0.38; // 这个高度以下慢慢减速 m
-    double tolerance = 0.47;   // 偏多少就停止下降 m
+    double descend = 1.3;      // m/s
+    double touch = 0.26;       // m/s
+    double slow_height = 0.34; // 这个高度以下慢慢减速 m
+    double tolerance = 0.52;   // 偏多少就停止下降 m
 
     static std::shared_ptr<RuleGuidance> hand()
     {

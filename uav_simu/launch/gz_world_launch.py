@@ -11,7 +11,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 # 获取功能包下share目录路径
 from ament_index_python.packages import get_package_share_directory
 from uav_simu.gz_setup import drone_model, find_file, place_on_pads, write_bridges
-from uav_simu.world_maker import make_world
+from uav_simu.world_maker import ORIGIN, make_world
 from uav_sites import load_site
 
 """
@@ -32,7 +32,7 @@ def setup(context):
     # 场景: 无人机停在自己的停机坪上
     places = place_on_pads(site, uavs, model)
     drones = [drone_model(model, f"uav{i + 1}", p, flight, battery=get("battery"), battery_faster=get("battery_faster"),
-                          gps="true" if flight == "px4" else "false", camera_rate=get("camera_rate"), down_rate=get("down_rate"))
+                          gps="true" if flight == "px4" else "false", altitude=ORIGIN[2], camera_rate=get("camera_rate"), down_rate=get("down_rate"))
               for i, p in enumerate(places)]
     world, camera_pose = make_world(site, find_file("uav_simu", "config", get("scene")), folder, os.path.join(share, "meshes"), drones,
                                     wind=float(get("wind")), wind_yaw=float(get("wind_yaw")), px4=flight == "px4",
@@ -81,7 +81,7 @@ def setup(context):
                 launch_file_path=os.path.join(get_package_share_directory("uav_autopilot"), "launch", "px4_sitl_launch.py")
             ),
             launch_arguments=[("uavs", str(uavs)), ("model", model), ("start", ";".join(",".join(f"{v:.4f}" for v in p[:3]) for p in places)),
-                              ("indoor", "false" if hasattr(site, "towers") else "true")]
+                              ("origin", ",".join(str(v) for v in ORIGIN)), ("indoor", "false" if hasattr(site, "towers") else "true")]
         ))
 
     # 顶上带停机坪的机器人

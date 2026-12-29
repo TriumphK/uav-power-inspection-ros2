@@ -75,6 +75,25 @@ TEST(Px4Frames, KeepsNan)
     EXPECT_TRUE(std::isnan(ned.z()));
 }
 
+// 经纬度换成米：右边的数是按 WGS84 换成地心坐标再算出来的
+TEST(Px4Frames, GeoToMeters)
+{
+    const uav_autopilot::GeoPoint origin{34.25, 108.95, 400.0};
+    near(Px4Frames::enu_between(origin, {34.251, 108.951, 402.0}), Vec3(92.118, 110.934, 1.998), 0.02);
+}
+
+// PX4 按球算出来的北东，加上比例以后和椭球上的一样
+TEST(Px4Frames, SphereToEllipsoid)
+{
+    const uav_autopilot::GeoPoint origin{34.25, 108.95, 400.0}, p{34.2505, 108.952, 400.0};
+    const double rad = kPi / 180.0, r = 6371000.0;
+    const Vec3 px4((p.lat - origin.lat) * rad * r, (p.lon - origin.lon) * rad * r * std::cos(origin.lat * rad), 0.0);
+    Px4Frames f(0.3);
+    f.set_latitude(origin.lat);
+    near(f.to_map(px4), f.enu_to_map(Px4Frames::enu_between(origin, p)), 1e-6);
+    near(f.to_ned(f.to_map(px4)), px4, 1e-9);
+}
+
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

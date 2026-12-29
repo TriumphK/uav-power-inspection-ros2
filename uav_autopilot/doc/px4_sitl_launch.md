@@ -47,6 +47,7 @@ cd .. && colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
 | --- | --- | --- |
 | `uavs`、`model` | `1`、`x500` | 几架、机型。PX4 的参数在 [config/](../config) 的 `px4_x500.yaml`、`px4_fast250.yaml` 里，启动时用环境变量传进去 |
 | `start` | `0,0,0.26` | 每架一开始在哪里，`x,y,z`，几架用分号隔开。仿真的 launch 会算好 |
+| `origin` | 空 | `map` 原点的 `纬度,经度,海拔`，仿真的 launch 会给。空着就按 `start` 校准 |
 | `indoor` | `false` | `true`：没有卫星，位置听外面给的。仿真里是 Gazebo 的里程计 |
 | `world` | `inspection` | Gazebo 场景的名字 |
 | `px4`、`agent` | `px4-gazebo`、`MicroXRCEAgent` | 两个程序，装在别处就写完整路径 |

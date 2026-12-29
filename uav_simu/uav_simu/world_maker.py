@@ -16,6 +16,7 @@ from uav_sites.panels import PANELS
 """
 
 WORLD = 'inspection'
+ORIGIN = (34.25, 108.95, 400.0)     # map 的原点在哪里：纬度、经度、海拔。只有 PX4 用得到
 
 
 # ---------- 拼 sdf 用的小工具 ----------
@@ -200,7 +201,7 @@ class WorldMaker:
 <atmosphere type="adiabatic"><temperature>{float(self.scene['ambient']) + 273.15:.2f}</temperature></atmosphere>
 <wind><linear_velocity>{nums(self.wind)}</linear_velocity></wind>
 <spherical_coordinates><surface_model>EARTH_WGS84</surface_model><world_frame_orientation>ENU</world_frame_orientation>
-<latitude_deg>34.25</latitude_deg><longitude_deg>108.95</longitude_deg><elevation>400</elevation></spherical_coordinates>
+<latitude_deg>{ORIGIN[0]}</latitude_deg><longitude_deg>{ORIGIN[1]}</longitude_deg><elevation>{ORIGIN[2]}</elevation></spherical_coordinates>
 <scene><ambient>0.55 0.55 0.55 1</ambient><background>{nums(self.sky)} 1</background><shadows>{str(self.shadows).lower()}</shadows><grid>false</grid></scene>
 <light type="directional" name="sun"><cast_shadows>{str(self.shadows).lower()}</cast_shadows><pose>0 0 60 0 0 0</pose>
 <diffuse>0.85 0.85 0.82 1</diffuse><specular>0.3 0.3 0.3 1</specular><direction>{nums(self.sun)}</direction></light>

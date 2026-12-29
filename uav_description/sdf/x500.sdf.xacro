@@ -10,6 +10,7 @@
   <xacro:arg name="battery" default="1.0"/>
   <xacro:arg name="battery_faster" default="1.0"/>
   <xacro:arg name="gps" default="true"/>
+  <xacro:arg name="altitude" default="0"/>
   <xacro:arg name="camera_rate" default="4"/>
   <xacro:arg name="down_rate" default="15"/>
   <xacro:include filename="parts.xacro"/>
@@ -98,7 +99,7 @@
       <xacro:leg side="left" y="0.132" roll="0.35"/>
       <xacro:leg side="right" y="-0.132" roll="-0.35"/>
 
-      <xacro:autopilot_sensors gps="$(arg gps)"/>
+      <xacro:autopilot_sensors gps="$(arg gps)" altitude="$(arg altitude)"/>
       <!-- 水平视角 50 度，9 m 外一个像素大约 18 mm。480 x 360 刚好不超过默认 DDS 的 512 KB，不会丢帧 -->
       <xacro:camera name="front" uav="$(arg name)" pose="0.17 0.02 -0.035 0 0 0" width="480" height="360" fov="0.873" rate="$(arg camera_rate)"/>
       <xacro:thermal_camera uav="$(arg name)" pose="0.17 -0.02 -0.035 0 0 0" width="320" height="240" fov="0.873" rate="$(arg camera_rate)"/>

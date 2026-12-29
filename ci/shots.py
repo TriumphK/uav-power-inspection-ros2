@@ -36,14 +36,17 @@ def until(what, limit=900):
     print('没有等到'); return False
 near = lambda p, q, r: math.dist(p, q) < r
 still = lambda u: math.hypot(S[u].velocity.x, S[u].velocity.y) < .2
+def behind(u, side=1):
+    p, y = G[u], S[u].yaw; look((p.x - 1.7 * math.cos(y - side * .5), p.y - 1.7 * math.sin(y - side * .5), p.z + .5), (p.x + 5 * math.cos(y), p.y + 5 * math.sin(y), p.z + .1))
 what = sys.argv[1]
 if what == 'line':
     look((-17, -22, 10), (40, 2, 13)); grab('line_world', 8)
     look((2, -6, 33), (30, 1, 26)); until(lambda: F[0].pattern == 'bracket' and abs(at(1)[0] - 26) < 1.0 and F[0].phase == 3); grab('line_mission_a', .3)
     right = next(u for u in S if at(u)[1] < -10); left = next(u for u in S if at(u)[1] > 10); top = next(u for u in S if u not in (left, right))
-    follow(f'uav{right}', -2.6, .9, .8); until(lambda: at(right)[0] > 80 and still(right)); grab('line_right_a', 1.0); grab('line_right_b', 3.0)
-    follow(f'uav{top}', -2.4, .9, .7); until(lambda: S[top].mode == UavState.TASK and still(top) and near(at(top), (90, 0, 24), 16)); grab('line_scout_a', 1.5); grab('line_scout_b', 3.0)
-    until(lambda: S[top].mode == UavState.TASK and still(top) and near(at(top), (150, 0, 24), 16)); grab('line_scout_c', 1.5)
+    until(lambda: at(right)[0] > 80 and F[0].phase == 3 and still(right)); behind(right); grab('line_right_a', 1.0)
+    until(lambda: not still(right)); until(lambda: at(right)[0] > 80 and F[0].phase == 3 and still(right)); behind(right, -1); grab('line_right_b', 1.0)
+    until(lambda: S[top].mode == UavState.TASK and still(top) and near(at(top), (90, 0, 24), 16)); time.sleep(1); behind(top); grab('line_scout_a', 1.2); behind(top, -1); grab('line_scout_b', 1.2)
+    until(lambda: S[top].mode == UavState.TASK and still(top) and near(at(top), (150, 0, 24), 16)); time.sleep(1); behind(top); grab('line_scout_c', 1.2); behind(top, -1); grab('line_scout_d', 1.2)
 if what == 'room':
     look((9, -14, 17), (9, -.3, 0)); grab('station_world', 8)
     until(lambda: any(1 < at(u)[0] < 10 and at(u)[1] > 2.2 for u in S)); u = next(u for u in S if 1 < at(u)[0] < 10 and at(u)[1] > 2.2)

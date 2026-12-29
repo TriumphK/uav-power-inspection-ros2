@@ -2,6 +2,7 @@
 airframe: 4001
 params:
   UXRCE_DDS_SYNCT: 0        # 仿真时间比真的时间慢，不要和电脑对时
+  SENS_GPS0_DELAY: 0        # 仿真的卫星定位没有延迟。PX4 默认按 110 ms 算，估计的位置会跑到前面去
   COM_RC_IN_MODE: 4         # 没有遥控器
   NAV_DLL_ACT: 0            # 没有地面站也能飞
   COM_OF_LOSS_T: 1.0        # 机载电脑断了多久算丢 s

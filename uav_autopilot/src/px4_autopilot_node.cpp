@@ -24,7 +24,10 @@ using uav_core::Vec3;
 /*
     接 PX4，用它的 offboard 模式，仿真和真机一样。接口和 gz_autopilot_node 完全一样
     ---autopilot/setpoint 换成 PX4 的 TrajectorySetpoint，PX4 的位置、姿态换成 odom
-    ---一开始飞机停在已知的位置（start_position，一般是自己的停机坪），拿它校准位置；第一次解锁以后不再动
+    ---PX4 的位置从它自己开机的地方算起，要对到 map 上，三种办法：
+       map_origin 给了 map 原点的经纬度、海拔，直接对，最准，室外用 RTK 时用它
+       external_position 室内用视觉、动捕定位，给 PX4 的位置本来就是 map 里的，不用对
+       都没有时，按飞机一开始停在 start_position 校准，第一次解锁以后不再动
     ---人用遥控器切出 offboard 以后，这里不会再抢回来
 */
 class Px4AutopilotNode: public rclcpp::Node
@@ -38,6 +41,14 @@ public:
         const auto start = this->declare_parameter("start_position", std::vector<double>{0.0, 0.0, 0.0});
         start_position = Vec3(start.at(0), start.at(1), start.at(2));
         frames = uav_autopilot::Px4Frames(this->declare_parameter("map_yaw", 0.0));
+        const auto geo = this->declare_parameter("map_origin", std::vector<double>());
+        has_origin = geo.size() == 3;
+        if (has_origin)
+        {
+            origin = {geo[0], geo[1], geo[2]};
+        }
+        external = this->declare_parameter("external_position", false);
+        start_tolerance = this->declare_parameter("start_tolerance", 1.0);
 
         const auto fast = rclcpp::SensorDataQoS().keep_last(1);
         odom_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("odom", fast);
@@ -137,6 +148,12 @@ private:
         {
             return;
         }
+        if (m.xy_global)
+        {
+            frames.set_latitude(m.ref_lat);
+        }
+        const double stamp = sample_time(m.timestamp_sample), dt = uav_core::clamp(stamp - position_time, 0.0, 0.1);
+        position_time = stamp;
         const Vec3 local = frames.to_map(Vec3(m.x, m.y, m.z));
         // EKF 重置时位置会跳一下，偏移跟着改，外面看到的不跳
         if (has_position && (m.xy_reset_counter != xy_resets || m.z_reset_counter != z_resets) && ever_armed)
@@ -149,7 +166,14 @@ private:
         }
         xy_resets = m.xy_reset_counter;
         z_resets = m.z_reset_counter;
-        if (!ever_armed)
+        if (external || (has_origin && m.xy_global && m.z_global))
+        {
+            const Vec3 want = external ? Vec3(Vec3::Zero()) :
+                                         frames.enu_to_map(uav_autopilot::Px4Frames::enu_between(origin, {m.ref_lat, m.ref_lon, m.ref_alt}));
+            // 飞着的时候一点一点改过去，外面看到的位置不会跳
+            offset = armed ? Vec3(offset + uav_core::limit_norm(want - offset, 0.3 * dt)) : want;
+        }
+        else if (!ever_armed)
         {
             const Vec3 now_offset = start_position - local;
             offset = has_position && (now_offset - offset).norm() < 1.0 ? Vec3(offset + 0.02 * (now_offset - offset)) : now_offset;
@@ -157,10 +181,11 @@ private:
         has_position = true;
 
         uav_core::Odom s;
-        s.stamp = sample_time(m.timestamp_sample);
+        s.stamp = stamp;
         s.p = local + offset;
         s.v = frames.to_map(Vec3(m.vx, m.vy, m.vz));
         s.q = attitude_at(s.stamp);
+        start_error = ever_armed ? 0.0 : (s.p - start_position).norm();
         odom_pub_->publish(uav_autopilot::from_odom(s, "map", name + "/base_link"));
     }
 
@@ -224,8 +249,15 @@ private:
         s.offboard = armed && offboard;
         s.landed = landed || !armed;
         s.battery = battery;
-        s.ready = linked && valid && has_position && (checks_pass || armed);
-        s.message = !linked ? "没有收到 PX4 的消息" : !valid ? "PX4 还没有定位" : taken_over ? "已经被人接管" : !checks_pass && !armed ? "PX4 的飞行前检查没有通过" : "";
+        // 还没有飞过：报告的位置应该就在起点，差得多说明定位还没有稳，或者 map_origin、map_yaw 填错了
+        const bool in_place = start_tolerance <= 0.0 || start_error < start_tolerance;
+        s.ready = linked && valid && has_position && in_place && (checks_pass || armed);
+        s.message = !linked                 ? "没有收到 PX4 的消息" :
+                    !valid                  ? "PX4 还没有定位" :
+                    taken_over              ? "已经被人接管" :
+                    !in_place               ? "PX4 报告的位置和起点差 " + std::to_string(start_error).substr(0, 4) + " m" :
+                    !checks_pass && !armed  ? "PX4 的飞行前检查没有通过" :
+                                              "";
         if (linked)
         {
             state_pub_->publish(s);
@@ -277,7 +309,13 @@ private:
     int system_id = 1;
     uav_autopilot::Px4Frames frames;
     Vec3 start_position = Vec3::Zero();
-    Vec3 offset = Vec3::Zero();
+    uav_autopilot::GeoPoint origin;
+    bool has_origin = false;
+    bool external = false;
+    double start_tolerance = 1.0;
+    double start_error = 0.0;
+    Vec3 offset = Vec3::Zero(); // PX4 的坐标加上它，就是 map 里的
+    double position_time = 0.0;
     struct Attitude
     {
         double stamp = -1.0;

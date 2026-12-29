@@ -36,6 +36,13 @@ def setup(context):
     if len(starts) < uavs:
         raise RuntimeError("start 要给每一架的起点, 例如 0,-4,0.26;0,0,0.26;0,4,0.26")
 
+    # 位置怎么对到 map 上: 室内用外面给的位置, 室外按 map 原点的经纬度, 都没有就按起点校准
+    place = {}
+    if get("indoor") == "true":
+        place["external_position"] = True
+    elif get("origin"):
+        place["map_origin"] = [float(v) for v in get("origin").split(",")]
+
     out = [ExecuteProcess(
         cmd=[get("agent"), "udp4", "-p", "8888"],
         name="xrce_agent",
@@ -61,7 +68,7 @@ def setup(context):
             package="uav_autopilot",
             executable="px4_autopilot_node",
             namespace=f"uav{i}",
-            parameters=[{"name": f"uav{i}", "px4_namespace": f"/uav{i}", "system_id": i + 1, "start_position": starts[i - 1], "use_sim_time": True}],
+            parameters=[{"name": f"uav{i}", "px4_namespace": f"/uav{i}", "system_id": i + 1, "start_position": starts[i - 1], "use_sim_time": True}, place],
             output="screen"
         ))
     return out
@@ -71,6 +78,7 @@ def generate_launch_description():
         DeclareLaunchArgument(name="uavs", default_value="1", description="几架"),
         DeclareLaunchArgument(name="model", default_value="x500", description="x500 或者 fast250, 参数在 config/px4_*.yaml"),
         DeclareLaunchArgument(name="start", default_value="0,0,0.26", description="每架一开始在哪里, x,y,z, 几架用分号隔开"),
+        DeclareLaunchArgument(name="origin", default_value="", description="map 原点的纬度,经度,海拔, 空着就按 start 校准"),
         DeclareLaunchArgument(name="indoor", default_value="false", description="true: 没有卫星, 用外面给的位置"),
         DeclareLaunchArgument(name="world", default_value="inspection", description="Gazebo 场景的名字"),
         DeclareLaunchArgument(name="px4", default_value="px4-gazebo", description="PX4 的程序, 自己编译的填完整路径"),

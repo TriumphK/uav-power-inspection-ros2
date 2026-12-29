@@ -10,6 +10,7 @@
   <xacro:arg name="battery" default="1.0"/>
   <xacro:arg name="battery_faster" default="1.0"/>
   <xacro:arg name="gps" default="false"/>
+  <xacro:arg name="altitude" default="0"/>
   <xacro:arg name="camera_rate" default="5"/>
   <xacro:arg name="down_rate" default="15"/>
   <xacro:include filename="parts.xacro"/>
@@ -118,7 +119,7 @@
         <geometry><cylinder><radius>0.19</radius><length>0.05</length></cylinder></geometry>
       </collision>
 
-      <xacro:autopilot_sensors gps="$(arg gps)"/>
+      <xacro:autopilot_sensors gps="$(arg gps)" altitude="$(arg altitude)"/>
       <visual name="boom">
         <pose>0.10 0 0.000 0 0 0</pose>
         <geometry><box><size>0.07 0.016 0.006</size></box></geometry>

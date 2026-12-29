@@ -2,6 +2,7 @@
 airframe: 4001
 params:
   UXRCE_DDS_SYNCT: 0
+  SENS_GPS0_DELAY: 0
   COM_RC_IN_MODE: 4
   NAV_DLL_ACT: 0
   COM_OF_LOSS_T: 1.0
