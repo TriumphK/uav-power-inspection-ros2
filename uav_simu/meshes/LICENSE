@@ -1,0 +1,4 @@
+person.obj、person_*.jpg：站着的人，由 https://github.com/osrf/gazebo_models 的 person_standing 减面、缩小贴图得到，
+脸朝 +x。作者 Marina Kollmitz，用 Makehuman 制作。许可 CC BY 3.0：http://creativecommons.org/licenses/by/3.0/
+
+quad.obj：自己写的，1 m x 1 m 的方片，贴停机坪标识、柜面用。

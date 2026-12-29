@@ -1,0 +1,18 @@
+# 指挥整个编队：/fleet/command
+uint8 FORM=1        # 排队形，没起飞的会起飞。waypoints 给了第一个点，就在那里排
+uint8 MOVE=2        # 沿 waypoints 走
+uint8 HOLD=3        # 停下
+uint8 RESUME=4      # 接着走
+uint8 PATTERN=5     # 换队形
+uint8 HOME=6        # 解散，各自回停机坪
+
+uint8 command
+uint8[] uavs        # 空着就是所有连上的
+string pattern      # line 一字，column 纵队，vee 人字，cross 十字，bracket 环抱线路；空着不变
+float32 spacing     # 相邻两架隔多远 m，0 不变
+Waypoint[] waypoints
+float32 speed       # m/s，0 用默认值
+float32 yaw         # 编队的前方朝哪边 rad，只有 FORM 用，NaN 不变
+---
+bool success
+string message

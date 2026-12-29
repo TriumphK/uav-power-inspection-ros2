@@ -1,0 +1,18 @@
+# 单独指挥一架：/uav1/command
+uint8 TAKEOFF=1     # 起飞到 height 高，待命
+uint8 GOTO=2        # 飞到 position，不用的坐标填 NaN
+uint8 HOLD=3        # 停在原地
+uint8 JOIN=4        # 回到编队
+uint8 LAND=5        # 降落：pad 空着就是原地，否则落到那个停机坪
+uint8 HOME=6        # 返航，落到自己的停机坪
+uint8 KILL=7        # 立刻停桨，只在紧急时用
+
+uint8 command
+geometry_msgs/Point position
+float32 yaw         # rad，NaN 是朝着飞的方向
+float32 speed       # m/s，0 用默认值
+float32 height      # m，起飞高度，0 用默认值
+string pad
+---
+bool success
+string message

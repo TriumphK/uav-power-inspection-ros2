@@ -1,0 +1,86 @@
+cmake_minimum_required(VERSION 3.8)
+project(uav_landing)
+
+if(NOT CMAKE_CXX_STANDARD)
+  set(CMAKE_CXX_STANDARD 17)
+endif()
+
+# 没有指定编译类型时也打开优化
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(apriltag REQUIRED)
+find_package(uav_autopilot REQUIRED)
+find_package(uav_core REQUIRED)
+find_package(uav_fleet REQUIRED)
+find_package(uav_interfaces REQUIRED)
+
+include_directories(include)
+
+# 认停机坪的标识，每架一个
+add_executable(landing_marker_node src/landing_marker_node.cpp)
+ament_target_dependencies(
+  landing_marker_node
+  rclcpp
+  nav_msgs
+  sensor_msgs
+  uav_autopilot
+  uav_core
+  uav_fleet
+  uav_interfaces
+)
+target_link_libraries(landing_marker_node apriltag::apriltag yaml-cpp::yaml-cpp)
+
+install(TARGETS
+  landing_marker_node
+  DESTINATION lib/${PROJECT_NAME})
+
+install(DIRECTORY
+  include/
+  DESTINATION include/${PROJECT_NAME})
+
+ament_python_install_package(uav_landing)
+
+install(PROGRAMS
+  scripts/make_pad.py
+  DESTINATION lib/${PROJECT_NAME})
+
+install(DIRECTORY
+  config
+  launch
+  DESTINATION share/${PROJECT_NAME})
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_detector test/test_detector.cpp)
+  ament_target_dependencies(test_detector uav_core)
+  target_link_libraries(test_detector apriltag::apriltag)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_markers test/test_markers.py TIMEOUT 120)
+
+  find_package(ament_lint_auto REQUIRED)
+  # 大括号和缩进沿用 Learning_ROS2_Foxy_FromZXZ 的写法（见仓库根目录 .clang-format），
+  # 与 ament 默认的格式检查规则不同，所以关掉格式类检查
+  set(AMENT_LINT_AUTO_EXCLUDE
+    ament_cmake_uncrustify
+    ament_cmake_cpplint
+    ament_cmake_copyright
+    ament_cmake_flake8
+    ament_cmake_pep257)
+  ament_lint_auto_find_test_dependencies()
+endif()
+
+# 其他功能包要用 include/ 里的头文件
+ament_export_include_directories("include/${PROJECT_NAME}")
+
+ament_package()

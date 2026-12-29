@@ -1,0 +1,25 @@
+# 训练看绝缘子的小网络，把模型用 base64 打在日志里
+name: train
+
+on:
+  push:
+    branches: [dev]
+    paths: ['ci/train.txt']
+
+jobs:
+  insulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: deps
+        run: |
+          python3 -m venv /tmp/v && . /tmp/v/bin/activate
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy opencv-python-headless onnx pyyaml
+      - name: train
+        run: |
+          . /tmp/v/bin/activate
+          export PYTHONPATH=$PWD/uav_perception:$PWD/uav_sites:$PWD/uav_landing
+          python3 uav_perception/scripts/train_insulator.py --output /tmp/insulator.onnx $(cat ci/train.txt)
+          ls -la /tmp/insulator.onnx; echo MODEL_BEGIN; gzip -9c /tmp/insulator.onnx | base64 -w 200; echo MODEL_END

@@ -1,0 +1,12 @@
+# 让一架自己飞一段：/uav1/fly_path。在编队里就先脱队
+Waypoint[] waypoints
+float32 speed       # m/s，0 用默认值
+bool rejoin         # 做完自己归队
+bool direct         # true：点和点之间直着飞，不自己绕障碍物
+---
+bool success
+string message
+---
+uint32 reached      # 已经到了几个点
+bool holding        # 正停在点上
+float32 remaining   # 还剩多远 m

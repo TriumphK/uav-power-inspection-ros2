@@ -1,0 +1,32 @@
+# 代码格式：取自 TriumphK/Learning_ROS2_Foxy_FromZXZ 的写法
+# 4 空格缩进、大括号独占一行、引用和指针靠左、类继承冒号前不留空格
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++17
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+AccessModifierOffset: -4
+BreakBeforeBraces: Allman
+SpaceBeforeInheritanceColon: false
+PointerAlignment: Left
+DerivePointerAlignment: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortLambdasOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: false
+IndentCaseLabels: true
+IncludeBlocks: Preserve
+SortIncludes: Never
+ConstructorInitializerIndentWidth: 4
+BreakConstructorInitializers: AfterColon
+SpaceBeforeCtorInitializerColon: false
+PackConstructorInitializers: CurrentLine
+SpacesBeforeTrailingComments: 1
+FixNamespaceComments: true
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+SeparateDefinitionBlocks: Leave

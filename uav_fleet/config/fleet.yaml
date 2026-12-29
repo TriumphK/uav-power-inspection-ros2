@@ -1,0 +1,21 @@
+# 编队管理的参数，fleet_manager_node 读
+/**:
+  ros__parameters:
+    pattern: vee            # 一开始的队形：line 一字，column 纵队，vee 人字，cross 十字，bracket 环抱线路
+    spacing: 4.0            # 相邻两架隔多远 m
+    height: 8.0             # 没有指定时，编队飞多高 m
+    speed: 3.0              # 编队走多快 m/s
+    shift_speed: 1.8        # 换位置时最快多少 m/s
+    max_yaw_rate: 0.5       # 编队转弯 rad/s
+    slow_error: 0.7         # 有人差多少 m，整个编队开始减速
+    stop_error: 2.0         # 差多少 m，停下来等
+    formed_error: 0.6       # 都小于多少 m 算排好了
+    report_age: 1.5         # 多久没有消息算掉线 s
+    gather_time: 40.0       # 起飞集合最多等多久 s
+    tail: 5.0               # 归队时先到自己位置后面多远 m
+    close_gap: true         # 有人脱队时剩下的重新排；false 就空着他的位置
+    bracket:                # 只有环抱队形用
+      side: 15.0            # 两侧离线路中心多远 m
+      gap: 5.5              # 五架时，同一侧上下两架隔多高 m
+      top: 40.0             # 顶上那架飞多高 m，不随编队升降
+      look: 0.4             # 两侧的相机往前偏多少 rad，从线路配置算出来
