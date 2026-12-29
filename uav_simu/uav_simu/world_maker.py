@@ -16,7 +16,9 @@ from uav_sites.panels import PANELS
 """
 
 WORLD = 'inspection'
-ORIGIN = (34.25, 108.95, 400.0)     # map 的原点在哪里：纬度、经度、海拔。只有 PX4 用得到
+# map 的原点在哪里：纬度、经度、海拔。只有 PX4 用得到
+# 选的是磁偏角接近 0 的地方：Gazebo 的磁罗盘和 PX4 对磁偏角的正负理解相反，在别处 PX4 的朝向会差两倍磁偏角
+ORIGIN = (40.1, 94.7, 1100.0)
 
 
 # ---------- 拼 sdf 用的小工具 ----------

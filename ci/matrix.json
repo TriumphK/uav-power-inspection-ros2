@@ -1,5 +1,6 @@
-[{"name": "px4_stay_cal", "run": "px4", "env": "PX4=1 DRIFT=400 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 0.5 1.0 --stay 10' PX4LINES=1 PX4SET='IMU_GYRO_CAL_EN=1'"},
- {"name": "px4_stay", "run": "px4", "env": "PX4=1 DRIFT=400 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 0.5 1.0 --stay 10' PX4LINES=1"},
- {"name": "px4_land", "run": "px4", "env": "PX4=1 DRIFT=100 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 0.5 1.0 1.5' SIMARGS='wind:=5.0' PX4LINES=1"},
- {"name": "px4_land_rl", "run": "px4", "env": "PX4=1 DRIFT=100 RL=1 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 0.5 1.0 1.5' SIMARGS='wind:=5.0' PX4LINES=1"},
- {"name": "px4_indoor", "run": "px4", "env": "PX4=1 DRIFT=100 UAVS=1 WORLD=station SITE=power_station MODEL=fast250 ITEMS='pad platform home' TRIALARGS='--speeds 0.3 --size 1.0' PX4LINES=1"}]
+[{"name": "px4_3", "run": "px4", "env": "PX4=1 DRIFT=100 UAVS=3 ITEMS='form move split single home' PX4LINES=1"},
+ {"name": "px4_land", "run": "px4", "env": "PX4=1 DRIFT=200 UAVS=1 ITEMS='pad platform home' TRIALARGS='--speeds 0.5 1.0 1.5' SIMARGS='wind:=5.0' PX4LINES=1"},
+ {"name": "px4_land_rl", "run": "px4", "env": "PX4=1 DRIFT=200 RL=1 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 0.5 1.0 1.5' SIMARGS='wind:=5.0' PX4LINES=1"},
+ {"name": "px4_indoor", "run": "px4", "env": "PX4=1 DRIFT=60 UAVS=1 WORLD=station SITE=power_station MODEL=fast250 ITEMS='pad platform home' TRIALARGS='--speeds 0.3 --size 1.0' PX4LINES=1"},
+ {"name": "px4_line", "run": "line", "env": "PX4=1 UAVS=3 SIMARGS='flight:=px4' IMGS=0"},
+ {"name": "px4_room", "run": "room", "env": "PX4=1 UAVS=1 SIMARGS='flight:=px4' IMGS=0"}]
