@@ -1,3 +1,1 @@
-[{"name": "px4_log", "run": "px4", "env": "PX4=1 LANDLOG=1 UAVS=1 ITEMS='platform' TRIALARGS='--speeds 1.0' PX4LINES=1"},
- {"name": "gz_log", "run": "fly", "env": "LANDLOG=1 UAVS=1 ITEMS='platform' TRIALARGS='--speeds 1.0'"},
- {"name": "shot_rviz", "run": "shot", "env": "WHAT=rviz"}]
+[{"name": "px4_drift", "run": "px4", "env": "PX4=1 DRIFT=400 UAVS=3 ITEMS='form move home' PX4LINES=400"}]
