@@ -34,3 +34,5 @@ ros2 launch uav_inspection room_inspection_launch.py uavs:=1
 | 干变室 `transformer` | 干式变压器 T01、T02 | 同上 |
 
 放了哪些问题在 [power_station_scene.yaml](../config/power_station_scene.yaml) 里改：三处热点，两个告警灯，一台该合着却分了，一个旋钮忘了拧回“远方”，两个房间里有人。
+
+界面上柜面的浅色圆斑是热点，方便看它在哪里。无人机的可见光相机看不到它，只有热像仪看得到。

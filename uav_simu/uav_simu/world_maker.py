@@ -47,12 +47,12 @@ def mesh(path, scale=(1, 1, 1)):
     return f'<geometry><mesh><uri>file://{path}</uri><scale>{nums(scale)}</scale></mesh></geometry>'
 
 
-def visual(name, pose, geometry, material='', heat=None, shadows=True):
-    """heat 是温度，度。没有写的和环境温度一样"""
-    hot = ''
+def visual(name, pose, geometry, material='', heat=None, shadows=True, only_heat=False):
+    """heat 是温度，度。没有写的和环境温度一样。only_heat：只有热像仪看得到，可见光相机看不到"""
+    hot = '<visibility_flags>2</visibility_flags>' if only_heat else ''
     if heat is not None:
-        hot = ('<plugin filename="gz-sim-thermal-system" name="gz::sim::systems::Thermal">'
-               f'<temperature>{heat + 273.15:.2f}</temperature></plugin>')
+        hot += ('<plugin filename="gz-sim-thermal-system" name="gz::sim::systems::Thermal">'
+                f'<temperature>{heat + 273.15:.2f}</temperature></plugin>')
     cast = '' if shadows else '<cast_shadows>false</cast_shadows>'
     return f'<visual name="{name}"><pose>{nums(pose)}</pose>{geometry}{material}{cast}{hot}</visual>'
 
@@ -355,7 +355,7 @@ class StationWorld(WorldMaker):
                 # 中间最热，往外慢慢变凉
                 for i, (radius, part) in enumerate(((0.16, 0.25), (0.10, 0.6), (0.055, 1.0))):
                     body.append(visual(f'hot_{i}', [front + 0.004 + 0.002 * i, x, z - 0.5 * height, 0, math.pi / 2.0, 0], cylinder(radius, 0.002),
-                                       paint(PANEL_COLOR, 0.0), heat=normal_heat + part * (float(hot) - normal_heat)))
+                                       paint(PANEL_COLOR, 0.0), heat=normal_heat + part * (float(hot) - normal_heat), only_heat=True))
             self.models.append(static_model(f'cabinet_{c.id}', body, [*c.center, 0, 0, c.yaw]))
             self.truth['cabinets'][c.id] = dict(state, hot=float(hot) if hot is not None else normal_heat)
 
