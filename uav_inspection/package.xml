@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>uav_inspection</name>
+  <version>0.1.0</version>
+  <description>巡检任务：编队巡线、供电小室按房间巡检，写报告</description>
+  <maintainer email="1327935436@qq.com">zk</maintainer>
+  <license>GPL-3.0-only</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>uav_fleet</exec_depend>
+  <exec_depend>uav_interfaces</exec_depend>
+  <exec_depend>uav_landing</exec_depend>
+  <exec_depend>uav_perception</exec_depend>
+  <exec_depend>uav_sites</exec_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

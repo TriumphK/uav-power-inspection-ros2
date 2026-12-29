@@ -17,6 +17,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rosgraph_msgs REQUIRED)
 find_package(uav_autopilot REQUIRED)
@@ -38,18 +39,38 @@ ament_target_dependencies(
 )
 target_link_libraries(fast_sim_node yaml-cpp::yaml-cpp)
 
+# 顶上带停机坪的机器人
+add_executable(platform_node src/platform_node.cpp)
+ament_target_dependencies(
+  platform_node
+  rclcpp
+  geometry_msgs
+  nav_msgs
+  uav_autopilot
+  uav_core
+  uav_interfaces
+)
+
 install(TARGETS
   fast_sim_node
+  platform_node
   DESTINATION lib/${PROJECT_NAME})
 
 ament_python_install_package(uav_simu)
 
+install(PROGRAMS
+  scripts/flight_trial.py
+  DESTINATION lib/${PROJECT_NAME})
+
 install(DIRECTORY
   config
   launch
+  meshes
   DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_world test/test_world.py TIMEOUT 120)
 
   find_package(ament_lint_auto REQUIRED)
   # 大括号和缩进沿用 Learning_ROS2_Foxy_FromZXZ 的写法（见仓库根目录 .clang-format），

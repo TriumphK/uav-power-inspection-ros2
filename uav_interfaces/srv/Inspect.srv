@@ -1,0 +1,12 @@
+# 让一架看一看面前的设备：/uav1/inspect。机载电脑拍几张、当场算完再答复
+string area         # 杆塔或者房间
+string[] items      # 看哪几台设备：绝缘子串或者柜子的编号。只找人时空着
+string[] tasks      # temperature 测温，cabinet 机柜状态，person 人员，insulator 绝缘子
+bool close          # 是抵近看
+---
+bool success
+string message
+InspectionResult[] results      # 测温只给温度，热不热要和别的相、别的柜子比，由巡检任务来判断
+uint32 images       # 看了几张图
+uint32 raw_bytes    # 这几张图原来有多大
+float32 compute_ms  # 算了多久

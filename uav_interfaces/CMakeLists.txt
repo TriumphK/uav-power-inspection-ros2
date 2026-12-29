@@ -18,6 +18,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/InspectionResult.msg"
   "srv/UavCommand.srv"
   "srv/FleetCommand.srv"
+  "srv/Inspect.srv"
   "action/FlyPath.action"
   DEPENDENCIES geometry_msgs std_msgs
 )

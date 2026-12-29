@@ -244,9 +244,9 @@ class LineWorld(WorldMaker):
         """绝缘子串。钢帽一直在，伞裙缺了、烧了按场景配置来"""
         site, scene = self.site, self.scene
         s = site.data['string']
-        length, discs, diameter = float(s['length']), int(s['discs']), float(s['diameter'])
+        length, diameter = float(s['length']), float(s['diameter'])
         glass, burnt_color = paint([0.52, 0.74, 0.62], 0.7), paint([0.10, 0.08, 0.07], 0.1)
-        caps = self.save_mesh('caps.obj', cap_mesh(length, discs))
+        caps = self.save_mesh('caps.obj', cap_mesh(s))
         normal = float(scene['conductor'])
         self.truth['strings'] = {}
         for p in site.strings:
@@ -255,13 +255,13 @@ class LineWorld(WorldMaker):
             clamp = float(state.get('clamp', normal))
             gone = sorted(missing + burnt)
             key = '_'.join(str(k) for k in gone) or 'full'
-            body = self.save_mesh(f'discs_{key}.obj', string_mesh(length, discs, diameter, gone))
+            body = self.save_mesh(f'discs_{key}.obj', string_mesh(s, gone))
             tower = next(t for t in site.towers if t.name == p.tower)
             parts = [visual('caps', [0] * 6, mesh(caps), paint([0.34, 0.35, 0.37], 0.5)), visual('discs', [0] * 6, mesh(body), glass),
                      visual('clamp', [0, 0, -length - 0.02, 0, 0, 0], box([0.36, 0.07, 0.10]), paint([0.5, 0.52, 0.54], 0.5), heat=clamp),
                      collision('string', [0, 0, -0.5 * length, 0, 0, 0], cylinder(0.5 * diameter, length))]
             if burnt:
-                dark = self.save_mesh(f'burnt_{key}.obj', string_mesh(length, discs, diameter, only=burnt))
+                dark = self.save_mesh(f'burnt_{key}.obj', string_mesh(s, only=burnt))
                 parts.append(visual('burnt', [0] * 6, mesh(dark), burnt_color))
             self.models.append(static_model(f'string_{p.id}', parts, [*p.top, 0, 0, tower.yaw]))
             self.truth['strings'][p.id] = {'missing': missing, 'burnt': burnt, 'clamp': clamp}

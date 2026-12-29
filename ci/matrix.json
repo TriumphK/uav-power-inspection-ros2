@@ -1,0 +1,3 @@
+[{"name": "fly3", "run": "fly", "env": "UAVS=3"},
+ {"name": "fly5", "run": "fly", "env": "UAVS=5 ITEMS='form move split single home'"},
+ {"name": "room1", "run": "room", "env": "UAVS=1"}]

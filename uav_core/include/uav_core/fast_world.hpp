@@ -86,6 +86,23 @@ public:
         pos += vel * dt;
     }
 
+    // 现在该给底盘多大的前进速度、转弯速度。Gazebo 里的平台按它走，位置由 pos、heading 填进来
+    double forward_speed() const
+    {
+        return now_speed;
+    }
+
+    double turn_speed() const
+    {
+        return turn;
+    }
+
+    static Motion by_name(const std::string& name)
+    {
+        return name == "line" ? Motion::Line : name == "circle" ? Motion::Circle : name == "eight" ? Motion::Eight
+            : name == "wander" ? Motion::Wander : Motion::Still;
+    }
+
     Vec3 pos = Vec3::Zero();
     Vec3 vel = Vec3::Zero();
     double heading = 0.0;

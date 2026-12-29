@@ -18,5 +18,7 @@
 
   <export>
     <build_type>ament_cmake</build_type>
+    <!-- 让 Gazebo 能找到插件 -->
+    <gazebo_ros plugin_path="${prefix}/../../lib/uav_gz_plugins"/>
   </export>
 </package>

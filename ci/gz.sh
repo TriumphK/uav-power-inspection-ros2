@@ -1,0 +1,30 @@
+#!/bin/bash
+# 在 GitHub 的机器上跑 Gazebo。用法: gz.sh 场景
+source /opt/ros/jazzy/setup.bash; source install/setup.bash
+export OUT=$PWD/out CI=$PWD/src/uav-power-inspection-ros2/ci LIBGL_ALWAYS_SOFTWARE=1 QT_X11_NO_MITSHM=1 XDG_RUNTIME_DIR=/tmp/xdg RCUTILS_COLORIZED_OUTPUT=0
+mkdir -p $OUT /tmp/xdg; chmod 700 /tmp/xdg; [ "$DDS" = cyclone ] && export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export DISPLAY=:99; Xvfb :99 -screen 0 1500x950x24 +extension GLX > /dev/null 2>&1 & sleep 2
+SITES=$(ros2 pkg prefix --share uav_sites)/config
+PIDS=/tmp/pids; : > $PIDS
+up(){ local n=$1; shift; setsid "$@" > $OUT/$n.log 2>&1 & echo $! >> $PIDS; }
+tree(){ local c; for c in $(ps -o pid= --ppid $1); do tree $c; done; echo $1; }
+down(){ local A="" p; for p in $(cat $PIDS); do A="$A $(tree $p)"; done; for p in $(cat $PIDS); do kill -INT -- -$p 2>/dev/null; done; sleep 10; for p in $A; do [ -d /proc/$p ] && kill -9 $p 2>/dev/null; done; : > $PIDS; sleep 3; }
+errs(){ for f in "$@"; do grep -E "ERROR|\[Err\]|\[FATAL\]|process has died|Traceback|Error:" $OUT/$f.log | cut -c1-260 | sed 's/\[[0-9.]*\]//' | sort | uniq -c | sort -rn | head -${N:-12} | sed "s/^/   $f: /"; done; }
+say(){ grep -hE "$2" $OUT/$1.log | sed 's/\[[0-9]*\.[0-9]*\] //' | cut -c1-220 | tail -${3:-60}; }
+sec(){ echo; echo "=================== $* ($(date +%T))"; }
+img(){ for f in "$@"; do [ -f $f ] && { echo "IMG $(basename $f)"; base64 -w 0 $f; echo; }; done; }
+load(){ (while sleep 60; do echo "$(date +%T) $(uptime | sed 's/.*load/load/') $(ps -eo pcpu,comm --sort=-pcpu | sed -n 2,7p | tr '\n' ' ')"; done) > $OUT/load.log 2>&1 & echo $! >> $PIDS; }
+
+s_fly(){ sec 飞行 $UAVS $ITEMS; load; up sim ros2 launch uav_simu ${WORLD:-line}_world_launch.py uavs:=${UAVS:-3} gui:=false folder:=/tmp/world $SIMARGS; up fleet ros2 launch uav_fleet fleet_launch.py uavs:=${UAVS:-3} model:=${MODEL:-x500} site:=${SITE:-line_220kv} $FLEETARGS; up land ros2 launch uav_landing landing_marker_launch.py uavs:=${UAVS:-3} model:=${MODEL:-x500} site:=${SITE:-line_220kv}
+  timeout ${LIMIT:-5400} ros2 run uav_simu flight_trial.py --uavs ${UAVS:-3} --model ${MODEL:-x500} --site ${SITE:-line_220kv} --items ${ITEMS:-form move split single pad platform home} $TRIALARGS > $OUT/trial.log 2>&1; echo "退出码 $?"; cat $OUT/trial.log
+  say land "landing_marker_node" 40; say fleet "uav_agent_node|fleet_manager_node" ${SAY:-60}; tail -5 $OUT/load.log; errs sim fleet land; down; }
+
+s_room(){ sec 小室巡检 $UAVS; load; up sim ros2 launch uav_simu station_world_launch.py uavs:=${UAVS:-1} gui:=false folder:=/tmp/world $SIMARGS; sleep 20; timeout 120 python3 $CI/snap.py /uav1/front/image /uav1/thermal/image /uav1/down/image
+  up task ros2 launch uav_inspection room_inspection_launch.py uavs:=${UAVS:-1} folder:=$OUT/report; for i in $(seq ${LIMIT:-600}); do sleep 5; [ -f $OUT/report/report.md ] && break; grep -q "process has died" $OUT/task.log && break; done; sleep 3
+  ros2 run uav_inspection score_report.py $OUT/report/report.json /tmp/world/truth.yaml $SITES/power_station.yaml; sed -n '/## 机载电脑/,$p' $OUT/report/report.md; say task "inspector_node|landing_marker_node" 80; tail -3 $OUT/load.log; errs sim task; img $(ls $OUT/report/images/* | head -${IMGS:-6}); down; }
+
+s_line(){ sec 巡线 $UAVS; load; up sim ros2 launch uav_simu line_world_launch.py uavs:=${UAVS:-3} gui:=false folder:=/tmp/world $SIMARGS; sleep 20; timeout 120 python3 $CI/snap.py /uav1/front/image /uav1/thermal/image /uav1/down/image
+  up task ros2 launch uav_inspection line_inspection_launch.py uavs:=${UAVS:-3} folder:=$OUT/report; for i in $(seq ${LIMIT:-1000}); do sleep 5; [ -f $OUT/report/report.md ] && break; done; sleep 3
+  ros2 run uav_inspection score_report.py $OUT/report/report.json /tmp/world/truth.yaml $SITES/line_220kv.yaml; sed -n '/## 机载电脑/,$p' $OUT/report/report.md; say task "inspector_node|landing_marker_node" 100; tail -3 $OUT/load.log; errs sim task; img $(ls $OUT/report/images/* | head -${IMGS:-8}); down; }
+
+for s in "$@"; do "s_$s"; done

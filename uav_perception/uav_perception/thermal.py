@@ -58,13 +58,13 @@ def judge_clamp(hot, others, ambient, rules):
     return level, ratio, text
 
 
-def judge_surface(hot, others, rules):
-    """柜面热不热：和同类的比，返回 (等级, 高多少, 说明)"""
-    normal = float(np.median(others)) if len(others) else hot
+def judge_surface(hot, others, around, rules):
+    """柜面热不热：和同类的比，没有同类就和它自己别的地方（around）比。返回 (等级, 高多少, 说明)"""
+    normal = float(np.median(others)) if len(others) else (around if np.isfinite(around) else hot)
     over = hot - normal
     level = NORMAL
     for name, value in (('critical', CRITICAL), ('serious', SERIOUS), ('notice', NOTICE)):
         if over >= rules[name]:
             level = value
             break
-    return level, over, f'最热 {hot:.1f} 度，比同类的高 {max(0.0, over):.1f} K'
+    return level, over, f'最热 {hot:.1f} 度，比{"同类的" if len(others) else "旁边"}高 {max(0.0, over):.1f} K'

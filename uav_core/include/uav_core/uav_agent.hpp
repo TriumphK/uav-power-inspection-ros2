@@ -716,7 +716,7 @@ private:
             case UavMode::Task:
             {
                 // 被避碰推开了就等一等，不让目标跑到前面去
-                path.step(dt, 1.0 - clamp(((odom.p - path.position()).norm() - 0.8) / 1.5, 0.0, 1.0));
+                path.step(dt, 1.0 - clamp(((odom.p - path.position()).norm() - 0.8) / 1.5, 0.0, 1.0), facing());
                 track_path(sp);
                 aim(sp);
                 if (path.finished())
@@ -727,7 +727,7 @@ private:
             }
             case UavMode::Return:
             {
-                path.step(dt, 1.0 - clamp(((odom.p - path.position()).norm() - 0.8) / 1.5, 0.0, 1.0));
+                path.step(dt, 1.0 - clamp(((odom.p - path.position()).norm() - 0.8) / 1.5, 0.0, 1.0), facing());
                 track_path(sp);
                 aim(sp);
                 if (path.finished() || (!landing_pad.empty() && path.remaining() < 0.5))
@@ -888,6 +888,13 @@ private:
         independent = false;
         change(UavMode::Landed);
         note("已经落地");
+    }
+
+    // 机头有没有转到航点要求的朝向
+    bool facing() const
+    {
+        const double want = path.goal_yaw();
+        return !std::isfinite(want) || (std::abs(wrap_angle(want - yaw_ref)) < 0.02 && std::abs(wrap_angle(want - odom.yaw())) < 0.08);
     }
 
     void shape_yaw(Setpoint& sp, double dt)

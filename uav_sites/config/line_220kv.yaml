@@ -19,9 +19,10 @@ tower:
     - {z: 29.0, half: 5.0}
 
 string:                 # 悬垂绝缘子串
-  length: 2.4
+  length: 2.4           # 从挂点到线夹
   discs: 14
   diameter: 0.28
+  fitting: 0.18         # 上下两头各有多长是金具，没有伞裙
 
 conductor:
   sag: 1.6              # 档距中间的弧垂

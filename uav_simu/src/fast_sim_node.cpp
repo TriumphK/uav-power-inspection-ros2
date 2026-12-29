@@ -42,13 +42,8 @@ public:
             world.pads.push_back(p);
             if (p.moving)
             {
-                static const std::map<std::string, uav_core::PlatformSim::Motion> motions = {
-                    {"still", uav_core::PlatformSim::Motion::Still},   {"line", uav_core::PlatformSim::Motion::Line},
-                    {"circle", uav_core::PlatformSim::Motion::Circle}, {"eight", uav_core::PlatformSim::Motion::Eight},
-                    {"wander", uav_core::PlatformSim::Motion::Wander}};
                 uav_core::PlatformSim sim;
-                sim.start(motions.count(motion) ? motions.at(motion) : uav_core::PlatformSim::Motion::Still, p.p, p.yaw,
-                          platform_speed, platform_size, world.random);
+                sim.start(uav_core::PlatformSim::by_name(motion), p.p, p.yaw, platform_speed, platform_size, world.random);
                 world.platforms.push_back(sim);
             }
         }

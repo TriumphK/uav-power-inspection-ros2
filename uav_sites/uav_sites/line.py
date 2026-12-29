@@ -8,6 +8,13 @@ SIDE_NAMES = {'L': '左', 'R': '右'}
 LEVEL_NAMES = ['下', '中', '上']
 
 
+def disc_places(string):
+    """每一片的中心离挂点多远，从上往下；和片距。string 是站点配置里的那一段"""
+    length, discs, fitting = float(string['length']), int(string['discs']), float(string.get('fitting', 0.18))
+    pitch = (length - 2.0 * fitting) / discs
+    return [fitting + pitch * (i + 0.5) for i in range(discs)], pitch
+
+
 @dataclass
 class Tower:
     name: str
@@ -71,6 +78,12 @@ class LineSite:
 
     def string(self, string_id):
         return next(s for s in self.strings if s.id == string_id)
+
+    def discs(self, string_id):
+        """一串有几片，第一片、最后一片的中心在哪里"""
+        x, y, z = self.string(string_id).top
+        places, _ = disc_places(self.data['string'])
+        return len(places), [x, y, z - places[0]], [x, y, z - places[-1]]
 
     def spans(self):
         """每一档每一相导线两头的挂点；level 为 -1 的是塔顶的两根地线"""

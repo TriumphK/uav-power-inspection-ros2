@@ -2,6 +2,8 @@ import math
 
 import numpy as np
 
+from uav_sites.line import disc_places
+
 
 """
     用几种基本形状拼网格，写成 OBJ：杆件、管子、旋转体、贴图用的方片
@@ -162,17 +164,11 @@ def tower_mesh(shape):
 
 
 # ---------- 绝缘子串 ----------
-def disc_places(length, discs):
-    """每一片中心离挂点多远，从上往下。上下两头各留一段金具"""
-    pitch = (length - 0.36) / discs
-    return [0.18 + pitch * (i + 0.5) for i in range(discs)], pitch
-
-
-def string_mesh(length, discs, diameter, missing=(), only=None):
+def string_mesh(string, missing=(), only=None):
     """玻璃伞裙。missing 是缺的几片（从上往下，从 1 数），only 只画这几片"""
     m = Mesh()
-    places, pitch = disc_places(length, discs)
-    r = 0.5 * diameter
+    places, pitch = disc_places(string)
+    r = 0.5 * float(string['diameter'])
     for i, down in enumerate(places, 1):
         if i in missing or (only is not None and i not in only):
             continue
@@ -182,10 +178,11 @@ def string_mesh(length, discs, diameter, missing=(), only=None):
     return m
 
 
-def cap_mesh(length, discs):
+def cap_mesh(string):
     """钢帽、球头，和伞裙破不破没有关系，一直都在"""
     m = Mesh()
-    places, pitch = disc_places(length, discs)
+    places, pitch = disc_places(string)
+    length = float(string['length'])
     m.lathe([(0.0, 0.0), (0.018, 0.0), (0.018, -length), (0.0, -length)], sides=8)
     for down in places:
         m.lathe([(0.0, 0.46 * pitch), (0.042, 0.42 * pitch), (0.050, 0.10 * pitch), (0.0, 0.10 * pitch)], (0.0, 0.0, -down), 10)

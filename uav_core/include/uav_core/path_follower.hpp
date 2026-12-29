@@ -67,6 +67,7 @@ public:
             passed = stops[next_stop].index + 1;
             ++next_stop;
         }
+        start_turning();
     }
 
     void set_speed(double speed)
@@ -75,11 +76,20 @@ public:
         make_profile();
     }
 
-    // factor：0 到 1，走慢一点或者停下来等
-    void step(double dt, double factor = 1.0)
+    // factor：0 到 1，走慢一点或者停下来等。facing：机头已经朝着 goal_yaw 了
+    void step(double dt, double factor = 1.0, bool facing = true)
     {
         if (samples.empty())
         {
+            return;
+        }
+        if (turning)
+        {
+            // 停下的航点指定了朝向，转到位才算到，停留时间也从这时算起
+            speed_now = 0.0;
+            acc_now = 0.0;
+            turning_time += dt;
+            turning = !facing && turning_time < 6.0;
             return;
         }
         if (waiting > 0.0)
@@ -107,6 +117,7 @@ public:
                 waiting = stops[next_stop].hold;
                 passed = stops[next_stop].index + 1;
                 ++next_stop;
+                start_turning();
             }
         }
         while (passed < nodes.size() && !nodes[passed].stop && node_s[passed] <= s + 1e-6)
@@ -122,7 +133,7 @@ public:
 
     bool finished() const
     {
-        return samples.empty() || (s >= length - 1e-6 && waiting <= 0.0);
+        return samples.empty() || (s >= length - 1e-6 && waiting <= 0.0 && !turning);
     }
 
     // 已经到了几个航点，按传进来的那一串数，合并掉的也算
@@ -133,7 +144,7 @@ public:
 
     bool holding() const
     {
-        return waiting > 0.0;
+        return waiting > 0.0 && !turning;
     }
 
     double remaining() const
@@ -177,7 +188,7 @@ public:
             return nan_value();
         }
         size_t k = std::min(passed, nodes.size() - 1);
-        if (waiting > 0.0 && passed > 0)
+        if ((waiting > 0.0 || turning) && passed > 0)
         {
             k = passed - 1;
         }
@@ -196,6 +207,12 @@ public:
     }
 
 private:
+    void start_turning()
+    {
+        turning = passed > 0 && std::isfinite(nodes[passed - 1].yaw);
+        turning_time = 0.0;
+    }
+
     struct Sample
     {
         Vec3 p = Vec3::Zero();
@@ -411,6 +428,8 @@ private:
     double speed_now = 0.0;
     double acc_now = 0.0;
     double waiting = 0.0;
+    bool turning = false;
+    double turning_time = 0.0;
     size_t next_stop = 0;
     size_t passed = 0;
 };
