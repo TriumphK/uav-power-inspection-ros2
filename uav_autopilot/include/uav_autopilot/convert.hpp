@@ -108,6 +108,7 @@ inline uav_core::AutopilotState to_autopilot(const uav_interfaces::msg::Autopilo
     s.offboard = m.offboard;
     s.landed = m.landed;
     s.battery = m.battery;
+    s.message = m.message;
     return s;
 }
 
@@ -120,6 +121,7 @@ inline uav_interfaces::msg::AutopilotState from_autopilot(const uav_core::Autopi
     m.offboard = s.offboard;
     m.landed = s.landed;
     m.battery = static_cast<float>(s.battery);
+    m.message = s.message;
     return m;
 }
 } // namespace uav_autopilot

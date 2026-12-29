@@ -48,7 +48,7 @@ class RoomMission(Mission):
 
     def run(self):
         if not self.client.wait_ready(self.uavs, 120.0):
-            raise RuntimeError('有的飞机没有准备好')
+            raise RuntimeError('有的飞机没有准备好：' + self.client.not_ready(self.uavs))
         self.start = self.client.now()
         for u, rooms in self.plan.items():
             self.say(f'uav{u} 去 {"、".join(r.title for r in rooms) or "（没有房间）"}')

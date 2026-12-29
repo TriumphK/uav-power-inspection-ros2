@@ -133,6 +133,7 @@ struct AutopilotState
     bool offboard = false;
     bool landed = true;
     double battery = 1.0;
+    std::string message; // 没准备好的原因
 };
 } // namespace uav_core
 

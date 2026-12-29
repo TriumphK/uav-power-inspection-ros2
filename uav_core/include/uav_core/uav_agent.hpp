@@ -252,8 +252,7 @@ public:
         odom = in.odom;
         autopilot = in.autopilot;
         const bool located = odom.stamp >= 0.0 && now - odom.stamp < config.odom_age;
-        const bool linked = autopilot.stamp >= 0.0 && now - autopilot.stamp < 1.5;
-        if (!located || !linked)
+        if (!located || !linked())
         {
             if (on_ground())
             {
@@ -341,15 +340,23 @@ public:
         return path_result == 1;
     }
 
-    const std::string& message() const
+    // 正在做什么；停在地上又不能飞的时候，说为什么不能飞
+    std::string message() const
     {
-        return text;
+        const std::string why = on_ground() ? cannot_fly() : "";
+        return why.empty() ? text : why;
     }
 
 private:
     bool on_ground() const
     {
         return mode_now == UavMode::Landed || mode_now == UavMode::Offline;
+    }
+
+    // 飞控还在报状态
+    bool linked() const
+    {
+        return autopilot.stamp >= 0.0 && now - autopilot.stamp < 1.5;
     }
 
     RoutePlanner router(bool plan = true) const
@@ -368,11 +375,11 @@ private:
     {
         if (mode_now == UavMode::Offline)
         {
-            return "没有定位或者飞控没连上";
+            return linked() && !autopilot.message.empty() ? autopilot.message : "没有定位或者飞控没连上";
         }
         if (!autopilot.ready)
         {
-            return "飞控还没准备好";
+            return autopilot.message.empty() ? "飞控还没准备好" : autopilot.message;
         }
         if (autopilot.battery < config.battery_join)
         {

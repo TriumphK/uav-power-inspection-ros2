@@ -68,6 +68,11 @@ class FleetClient:
         """等这几架都连上、停在地上、可以起飞"""
         return self.wait(lambda: all(u in self.states and self.states[u].available for u in uavs), timeout, 300.0)
 
+    def not_ready(self, uavs):
+        """没准备好的是哪几架，为什么"""
+        return '，'.join(f'{u} 号 {self.states[u].message if u in self.states else "没有消息"}' for u in uavs
+                        if u not in self.states or not self.states[u].available)
+
     def mode(self, uav):
         return self.states[uav].mode if uav in self.states else UavState.OFFLINE
 

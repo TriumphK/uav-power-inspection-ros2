@@ -245,7 +245,7 @@ class Trial:
 
     def run(self):
         if not self.client.wait_ready(self.uavs, 180.0) or not self.client.wait(lambda: len(self.truth) == len(self.uavs), 30.0):
-            self.add('准备', False, '有的飞机没有准备好：' + '，'.join(f'{u} 号 {self.client.states[u].message if u in self.client.states else "没有消息"}' for u in self.uavs))
+            self.add('准备', False, '有的飞机没有准备好：' + self.client.not_ready(self.uavs))
             return
         start, wall = self.client.now(), time.time()
         items = {'form': self.form, 'move': self.move, 'split': self.split, 'single': self.single, 'pad': self.pad_item,

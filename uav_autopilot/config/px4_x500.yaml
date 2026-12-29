@@ -12,6 +12,8 @@ params:
   MPC_THR_HOVER: 0.61       # 比官方的机型重 0.18 kg
   MPC_Z_VEL_MAX_DN: 2.0
   MPC_LAND_SPEED: 0.5
+  MPC_XY_VEL_P_ACC: 3.2     # 水平速度环。默认是 1.8、0.4，追会走的平台时要慢半拍。真机先用默认的，再一点一点加
+  MPC_XY_VEL_I_ACC: 0.8
 # 室内没有卫星：位置、朝向听外面给的（仿真里是 Gazebo 的里程计，真机上是 VIO 或者动捕）
 indoor:
   EKF2_GPS_CTRL: 0

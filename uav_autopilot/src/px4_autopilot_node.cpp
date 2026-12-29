@@ -251,13 +251,16 @@ private:
         s.battery = battery;
         // 还没有飞过：报告的位置应该就在起点，差得多说明定位还没有稳，或者 map_origin、map_yaw 填错了
         const bool in_place = start_tolerance <= 0.0 || start_error < start_tolerance;
-        s.ready = linked && valid && has_position && in_place && (checks_pass || armed);
-        s.message = !linked                 ? "没有收到 PX4 的消息" :
-                    !valid                  ? "PX4 还没有定位" :
-                    taken_over              ? "已经被人接管" :
-                    !in_place               ? "PX4 报告的位置和起点差 " + std::to_string(start_error).substr(0, 4) + " m" :
-                    !checks_pass && !armed  ? "PX4 的飞行前检查没有通过" :
-                                              "";
+        // PX4 的飞行前检查看的是它现在的模式。刚开机是悬停模式，要有卫星定位，室内永远通不过；offboard 不要
+        // 所以室内先不看，起飞时切进 offboard 再看，那时候没有通过，PX4 自己也不肯解锁
+        const bool checked = checks_pass || armed || (external && !offboard);
+        s.ready = linked && valid && has_position && in_place && checked;
+        s.message = !linked    ? "没有收到 PX4 的消息" :
+                    !valid     ? "PX4 还没有定位" :
+                    taken_over ? "已经被人接管" :
+                    !in_place  ? "PX4 报告的位置和起点差 " + std::to_string(start_error).substr(0, 4) + " m" :
+                    !checked   ? "PX4 的飞行前检查没有通过" :
+                                 "";
         if (linked)
         {
             state_pub_->publish(s);

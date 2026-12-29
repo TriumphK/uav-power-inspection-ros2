@@ -107,6 +107,30 @@ TEST_P(Fleet, WholeMission)
 
 INSTANTIATE_TEST_SUITE_P(Sizes, Fleet, ::testing::Values(3, 4, 5));
 
+// 飞控没准备好：不起飞、不进编队，还要说出飞控给的原因
+TEST(Agent, SaysWhyNotReady)
+{
+    UavAgent agent;
+    UavAgent::Input in;
+    in.now = in.odom.stamp = in.autopilot.stamp = 1.0;
+    in.autopilot.message = "PX4 的飞行前检查没有通过";
+    EXPECT_FALSE(agent.step(in).report.available);
+    EXPECT_EQ(agent.mode(), UavMode::Landed);
+    EXPECT_EQ(agent.message(), in.autopilot.message);
+    AgentCommand c;
+    c.type = AgentCommand::Type::Takeoff;
+    EXPECT_EQ(agent.command(c), in.autopilot.message);
+    in.now = 5.0; // 飞控的消息断了，以前说的原因不能再用
+    agent.step(in);
+    EXPECT_EQ(agent.mode(), UavMode::Offline);
+    EXPECT_NE(agent.message(), in.autopilot.message);
+    in.odom.stamp = in.autopilot.stamp = in.now;
+    in.autopilot.ready = true;
+    in.autopilot.message = "";
+    EXPECT_TRUE(agent.step(in).report.available);
+    EXPECT_EQ(agent.message(), "");
+}
+
 // 任务里指定了朝向的点：转到位以后才开始算停留时间
 TEST(Agent, TurnsBeforeHolding)
 {

@@ -63,7 +63,7 @@ class LineMission(Mission):
     def run(self):
         client, site = self.client, self.site
         if not client.wait_ready(self.uavs, 120.0):
-            raise RuntimeError('有的飞机没有准备好：' + '，'.join(str(u) for u in self.uavs if u not in client.states or not client.states[u].available))
+            raise RuntimeError('有的飞机没有准备好：' + client.not_ready(self.uavs))
         self.start = client.now()
         first = site.towers[0]
         x, y = site.at(first, -28.0, 0.0)
