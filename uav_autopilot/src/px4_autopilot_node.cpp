@@ -53,8 +53,10 @@ public:
         const auto fast = rclcpp::SensorDataQoS().keep_last(1);
         odom_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("odom", fast);
         state_pub_ = this->create_publisher<uav_interfaces::msg::AutopilotState>("autopilot/state", fast);
-        mode_pub_ = this->create_publisher<px4_msgs::msg::OffboardControlMode>(in<px4_msgs::msg::OffboardControlMode>(ns, "offboard_control_mode"), 5);
-        target_pub_ = this->create_publisher<px4_msgs::msg::TrajectorySetpoint>(in<px4_msgs::msg::TrajectorySetpoint>(ns, "trajectory_setpoint"), 5);
+        mode_pub_ = this->create_publisher<px4_msgs::msg::OffboardControlMode>(
+            in<px4_msgs::msg::OffboardControlMode>(ns, "offboard_control_mode"), 5);
+        target_pub_ = this->create_publisher<px4_msgs::msg::TrajectorySetpoint>(
+            in<px4_msgs::msg::TrajectorySetpoint>(ns, "trajectory_setpoint"), 5);
         command_pub_ = this->create_publisher<VehicleCommand>(in<VehicleCommand>(ns, "vehicle_command"), 5);
 
         setpoint_sub_ = this->create_subscription<uav_interfaces::msg::Setpoint>(
@@ -72,10 +74,12 @@ public:
                 last.q = frames.attitude_to_map(uav_core::Quat(msg->q[0], msg->q[1], msg->q[2], msg->q[3]));
             });
         status_sub_ = this->create_subscription<VehicleStatus>(out<VehicleStatus>(ns, "vehicle_status"), fast,
-                                                               [this](const VehicleStatus::ConstSharedPtr msg) { on_status(*msg); });
+                                                               [this](const VehicleStatus::ConstSharedPtr msg)
+                                                               { on_status(*msg); });
         land_sub_ = this->create_subscription<px4_msgs::msg::VehicleLandDetected>(
             out<px4_msgs::msg::VehicleLandDetected>(ns, "vehicle_land_detected"), fast,
-            [this](const px4_msgs::msg::VehicleLandDetected::ConstSharedPtr msg) { landed = msg->landed || msg->maybe_landed; });
+            [this](const px4_msgs::msg::VehicleLandDetected::ConstSharedPtr msg)
+            { landed = msg->landed || msg->maybe_landed; });
         battery_sub_ = this->create_subscription<px4_msgs::msg::BatteryStatus>(
             out<px4_msgs::msg::BatteryStatus>(ns, "battery_status"), fast,
             [this](const px4_msgs::msg::BatteryStatus::ConstSharedPtr msg) { battery = msg->remaining; });
@@ -85,32 +89,32 @@ public:
 
 private:
     // PX4 的话题带版本号：版本大于 0 时，名字后面加 _v 和版本
-    template<typename T>
+    template <typename T>
     static auto version(int) -> decltype(T::MESSAGE_VERSION, uint32_t())
     {
         return T::MESSAGE_VERSION;
     }
 
-    template<typename T>
+    template <typename T>
     static uint32_t version(long)
     {
         return 0;
     }
 
-    template<typename T>
+    template <typename T>
     static std::string topic(const std::string& ns, const std::string& side, const std::string& n)
     {
         const uint32_t v = version<T>(0);
         return ns + "/fmu/" + side + "/" + n + (v > 0 ? "_v" + std::to_string(v) : "");
     }
 
-    template<typename T>
+    template <typename T>
     static std::string in(const std::string& ns, const std::string& n)
     {
         return topic<T>(ns, "in", n);
     }
 
-    template<typename T>
+    template <typename T>
     static std::string out(const std::string& ns, const std::string& n)
     {
         return topic<T>(ns, "out", n);
@@ -125,8 +129,8 @@ private:
         {
             return t;
         }
-        RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 30000, "%s: PX4 time is %.2f s off, using the time of arrival.", name.c_str(),
-                             now - t);
+        RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 30000,
+                             "%s: PX4 time is %.2f s off, using the time of arrival.", name.c_str(), now - t);
         return now;
     }
 
@@ -162,21 +166,24 @@ private:
                                                  m.xy_reset_counter != xy_resets ? m.delta_xy[1] : 0.0F,
                                                  m.z_reset_counter != z_resets ? m.delta_z : 0.0F));
             offset -= jump;
-            RCLCPP_WARN(this->get_logger(), "%s: the position estimate was reset by %.2f m.", name.c_str(), jump.norm());
+            RCLCPP_WARN(this->get_logger(), "%s: the position estimate was reset by %.2f m.", name.c_str(),
+                        jump.norm());
         }
         xy_resets = m.xy_reset_counter;
         z_resets = m.z_reset_counter;
         if (external || (has_origin && m.xy_global && m.z_global))
         {
-            const Vec3 want = external ? Vec3(Vec3::Zero()) :
-                                         frames.enu_to_map(uav_autopilot::Px4Frames::enu_between(origin, {m.ref_lat, m.ref_lon, m.ref_alt}));
+            const Vec3 want = external ? Vec3(Vec3::Zero())
+                                       : frames.enu_to_map(uav_autopilot::Px4Frames::enu_between(
+                                             origin, {m.ref_lat, m.ref_lon, m.ref_alt}));
             // 飞着的时候一点一点改过去，外面看到的位置不会跳
             offset = armed ? Vec3(offset + uav_core::limit_norm(want - offset, 0.3 * dt)) : want;
         }
         else if (!ever_armed)
         {
             const Vec3 now_offset = start_position - local;
-            offset = has_position && (now_offset - offset).norm() < 1.0 ? Vec3(offset + 0.02 * (now_offset - offset)) : now_offset;
+            offset = has_position && (now_offset - offset).norm() < 1.0 ? Vec3(offset + 0.02 * (now_offset - offset))
+                                                                        : now_offset;
         }
         has_position = true;
 
@@ -199,7 +206,8 @@ private:
         if (armed && was && !offboard)
         {
             taken_over = true;
-            RCLCPP_WARN(this->get_logger(), "%s left offboard mode, nav_state %d. Not taking it back.", name.c_str(), m.nav_state);
+            RCLCPP_WARN(this->get_logger(), "%s left offboard mode, nav_state %d. Not taking it back.", name.c_str(),
+                        m.nav_state);
         }
         if (!armed)
         {
@@ -234,8 +242,10 @@ private:
             t.acceleration[k] = static_cast<float>(a[k]);
             t.jerk[k] = std::numeric_limits<float>::quiet_NaN();
         }
-        t.yaw = std::isfinite(s.yaw) ? static_cast<float>(frames.yaw_to_ned(s.yaw)) : std::numeric_limits<float>::quiet_NaN();
-        t.yawspeed = std::isfinite(s.yaw_rate) ? static_cast<float>(-s.yaw_rate) : std::numeric_limits<float>::quiet_NaN();
+        t.yaw = std::isfinite(s.yaw) ? static_cast<float>(frames.yaw_to_ned(s.yaw))
+                                     : std::numeric_limits<float>::quiet_NaN();
+        t.yawspeed =
+            std::isfinite(s.yaw_rate) ? static_cast<float>(-s.yaw_rate) : std::numeric_limits<float>::quiet_NaN();
         target_pub_->publish(t);
     }
 
@@ -255,12 +265,12 @@ private:
         // 所以室内先不看，起飞时切进 offboard 再看，那时候没有通过，PX4 自己也不肯解锁
         const bool checked = checks_pass || armed || (external && !offboard);
         s.ready = linked && valid && has_position && in_place && checked;
-        s.message = !linked    ? "没有收到 PX4 的消息" :
-                    !valid     ? "PX4 还没有定位" :
-                    taken_over ? "已经被人接管" :
-                    !in_place  ? "PX4 报告的位置和起点差 " + std::to_string(start_error).substr(0, 4) + " m" :
-                    !checked   ? "PX4 的飞行前检查没有通过，原因看它的终端或者 QGroundControl" :
-                                 "";
+        s.message = !linked      ? "没有收到 PX4 的消息"
+                    : !valid     ? "PX4 还没有定位"
+                    : taken_over ? "已经被人接管"
+                    : !in_place  ? "PX4 报告的位置和起点差 " + std::to_string(start_error).substr(0, 4) + " m"
+                    : !checked   ? "PX4 的飞行前检查没有通过，原因看它的终端或者 QGroundControl"
+                                 : "";
         if (linked)
         {
             state_pub_->publish(s);

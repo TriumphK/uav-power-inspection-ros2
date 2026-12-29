@@ -24,8 +24,8 @@ struct AgentConfig
 {
     int id = 1;
     double radius = 0.4;
-    double leg = 0.24;            // 机体原点离脚架底部多高 m
-    double takeoff_height = 2.0;  // 相对起飞点 m
+    double leg = 0.24;           // 机体原点离脚架底部多高 m
+    double takeoff_height = 2.0; // 相对起飞点 m
     double takeoff_speed = 1.0;
     double fly_speed = 3.0;
     double fly_acc = 1.5;
@@ -403,7 +403,8 @@ private:
     {
         // 按现在的速度刹得住的地方停
         const double v = odom.v.norm();
-        hold_point = odom.p + (v > 0.1 ? Vec3(odom.v * (0.5 * v / config.fly_acc / std::max(v, 0.1))) : Vec3(Vec3::Zero()));
+        hold_point =
+            odom.p + (v > 0.1 ? Vec3(odom.v * (0.5 * v / config.fly_acc / std::max(v, 0.1))) : Vec3(Vec3::Zero()));
         hold_point.z() = std::max(hold_point.z(), odom.p.z() - 0.5);
         change(UavMode::Hold);
     }
@@ -646,7 +647,8 @@ private:
                 begin_takeoff(config.takeoff_height);
             }
             else if (mode_now == UavMode::Hold || mode_now == UavMode::Failsafe ||
-                     (mode_now == UavMode::Formation && slot->joining) || (mode_now == UavMode::Rejoin && !slot->joining))
+                     (mode_now == UavMode::Formation && slot->joining) ||
+                     (mode_now == UavMode::Rejoin && !slot->joining))
             {
                 const UavMode m = slot->joining ? UavMode::Rejoin : UavMode::Formation;
                 if (m != mode_now)
@@ -901,7 +903,8 @@ private:
     bool facing() const
     {
         const double want = path.goal_yaw();
-        return !std::isfinite(want) || (std::abs(wrap_angle(want - yaw_ref)) < 0.02 && std::abs(wrap_angle(want - odom.yaw())) < 0.08);
+        return !std::isfinite(want) ||
+               (std::abs(wrap_angle(want - yaw_ref)) < 0.02 && std::abs(wrap_angle(want - odom.yaw())) < 0.08);
     }
 
     void shape_yaw(Setpoint& sp, double dt)
@@ -933,7 +936,9 @@ private:
                                (landing.phase() == LandingPhase::Commit || landing.phase() == LandingPhase::Done);
         if (r.changed && !last_part && !(mode_now == UavMode::Takeoff && !autopilot.armed))
         {
-            out.avoiding = (r.v - limit_velocity(want, safety.config.max_xy, safety.config.max_up, safety.config.max_down)).norm() > 0.05;
+            out.avoiding =
+                (r.v - limit_velocity(want, safety.config.max_xy, safety.config.max_up, safety.config.max_down))
+                    .norm() > 0.05;
             sp.p = nan_vec();
             sp.a = nan_vec();
             sp.v = r.v;
@@ -952,7 +957,8 @@ private:
         r.radius = config.radius;
         r.battery = autopilot.battery;
         const bool can = mode_now == UavMode::Hold || mode_now == UavMode::Formation || mode_now == UavMode::Rejoin ||
-                         mode_now == UavMode::Failsafe || (mode_now == UavMode::Takeoff && after_takeoff == UavMode::Formation) ||
+                         mode_now == UavMode::Failsafe ||
+                         (mode_now == UavMode::Takeoff && after_takeoff == UavMode::Formation) ||
                          (mode_now == UavMode::Landed && cannot_fly().empty());
         r.available = can && !independent && autopilot.battery > config.battery_return + 0.02;
     }

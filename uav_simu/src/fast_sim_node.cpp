@@ -43,7 +43,8 @@ public:
             if (p.moving)
             {
                 uav_core::PlatformSim sim;
-                sim.start(uav_core::PlatformSim::by_name(motion), p.p, p.yaw, platform_speed, platform_size, world.random);
+                sim.start(uav_core::PlatformSim::by_name(motion), p.p, p.yaw, platform_speed, platform_size,
+                          world.random);
                 world.platforms.push_back(sim);
             }
         }
@@ -69,8 +70,8 @@ public:
             odom_pubs_.push_back(this->create_publisher<nav_msgs::msg::Odometry>("/" + name + "/odom", fast));
             state_pubs_.push_back(
                 this->create_publisher<uav_interfaces::msg::AutopilotState>("/" + name + "/autopilot/state", fast));
-            detection_pubs_.push_back(
-                this->create_publisher<uav_interfaces::msg::PadDetection>("/" + name + "/pad_detection", rclcpp::SensorDataQoS()));
+            detection_pubs_.push_back(this->create_publisher<uav_interfaces::msg::PadDetection>(
+                "/" + name + "/pad_detection", rclcpp::SensorDataQoS()));
             truth_pubs_.push_back(this->create_publisher<nav_msgs::msg::Odometry>("/" + name + "/truth", fast));
             setpoint_subs_.push_back(this->create_subscription<uav_interfaces::msg::Setpoint>(
                 "/" + name + "/autopilot/setpoint", fast,

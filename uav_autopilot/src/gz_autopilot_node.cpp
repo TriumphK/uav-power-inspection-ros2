@@ -34,7 +34,8 @@ public:
         gz_state_sub_ = this->create_subscription<Float32Array>(
             "gz/state", 5, [this](const Float32Array::ConstSharedPtr msg) { on_state(*msg); });
         gz_odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
-            "gz/odom", rclcpp::SensorDataQoS(), [this](const nav_msgs::msg::Odometry::ConstSharedPtr msg) { on_odom(*msg); });
+            "gz/odom", rclcpp::SensorDataQoS(),
+            [this](const nav_msgs::msg::Odometry::ConstSharedPtr msg) { on_odom(*msg); });
     }
 
 private:

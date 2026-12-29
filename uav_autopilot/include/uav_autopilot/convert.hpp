@@ -26,13 +26,13 @@ inline builtin_interfaces::msg::Time to_stamp(double seconds)
     return rclcpp::Time(static_cast<int64_t>(std::llround(std::max(0.0, seconds) * 1e9)));
 }
 
-template<typename T>
+template <typename T>
 inline Vec3 to_vec(const T& m)
 {
     return Vec3(m.x, m.y, m.z);
 }
 
-template<typename T>
+template <typename T>
 inline void from_vec(const Vec3& v, T& m)
 {
     m.x = v.x();

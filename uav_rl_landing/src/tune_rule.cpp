@@ -57,7 +57,8 @@ double value(const Values& v, uint64_t first, int count, int threads)
 
 int main(int argc, char** argv)
 {
-    const int rounds = argc > 1 ? std::atoi(argv[1]) : 14, group = argc > 2 ? std::atoi(argv[2]) : 32, count = argc > 3 ? std::atoi(argv[3]) : 300;
+    const int rounds = argc > 1 ? std::atoi(argv[1]) : 14, group = argc > 2 ? std::atoi(argv[2]) : 32,
+              count = argc > 3 ? std::atoi(argv[3]) : 300;
     const int threads = std::max(1U, std::thread::hardware_concurrency());
     uav_core::Random random(11);
     const RuleGuidance now;

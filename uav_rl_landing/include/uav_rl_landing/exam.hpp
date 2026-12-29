@@ -24,7 +24,7 @@ struct Score
     int count = 0;
     int good = 0;
     int landed = 0;
-    double climbs = 0.0;                    // 平均拉起来几次
+    double climbs = 0.0;                           // 平均拉起来几次
     std::vector<double> time, offset, slide, sink; // 落下来的那些，从小到大；offset 是占边长的比例
 
     static double at(const std::vector<double>& v, double p)
@@ -55,8 +55,8 @@ inline void parallel(int n, int threads, const std::function<void(int, int)>& wo
 }
 
 // make 返回这道题用的算法，每道题都要新的。level 越大，风越大、平台越快，1 是训练时最难的
-inline Score run_exam(int n, uint64_t first, bool moving, int threads, const std::function<std::shared_ptr<LandingGuidance>()>& make,
-                      double level = 1.0)
+inline Score run_exam(int n, uint64_t first, bool moving, int threads,
+                      const std::function<std::shared_ptr<LandingGuidance>()>& make, double level = 1.0)
 {
     std::vector<LandingResult> results(n);
     std::vector<double> sizes(n);

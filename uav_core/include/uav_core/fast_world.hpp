@@ -55,7 +55,8 @@ public:
                 break;
             case Motion::Line:
                 // 来回走，走到头转身
-                if ((pos - origin).norm() > size && (pos - origin).dot(Vec3(std::cos(heading), std::sin(heading), 0.0)) > 0.0)
+                if ((pos - origin).norm() > size &&
+                    (pos - origin).dot(Vec3(std::cos(heading), std::sin(heading), 0.0)) > 0.0)
                 {
                     want_turn = 0.8;
                     want_speed = 0.3 * speed;
@@ -65,7 +66,8 @@ public:
                 want_turn = speed / std::max(0.5, size);
                 break;
             case Motion::Eight:
-                want_turn = (std::fmod(t * speed / (2.0 * kPi * size), 2.0) < 1.0 ? 1.0 : -1.0) * speed / std::max(0.5, size);
+                want_turn =
+                    (std::fmod(t * speed / (2.0 * kPi * size), 2.0) < 1.0 ? 1.0 : -1.0) * speed / std::max(0.5, size);
                 break;
             case Motion::Wander:
                 if (t > change_at)
@@ -99,8 +101,11 @@ public:
 
     static Motion by_name(const std::string& name)
     {
-        return name == "line" ? Motion::Line : name == "circle" ? Motion::Circle : name == "eight" ? Motion::Eight
-            : name == "wander" ? Motion::Wander : Motion::Still;
+        return name == "line"     ? Motion::Line
+               : name == "circle" ? Motion::Circle
+               : name == "eight"  ? Motion::Eight
+               : name == "wander" ? Motion::Wander
+                                  : Motion::Still;
     }
 
     Vec3 pos = Vec3::Zero();
@@ -124,14 +129,14 @@ private:
 // 向下的相机能不能看到标识，看到的误差多大
 struct MarkerCamera
 {
-    double fx = 381.0;       // 640 x 480，水平视角 80 度
+    double fx = 381.0; // 640 x 480，水平视角 80 度
     double half_w = 320.0;
     double half_h = 240.0;
-    double rate = 15.0;      // Hz
-    double latency = 0.09;   // 拍照到算出结果 s
-    double miss = 0.05;      // 看得到也有这么大的可能漏掉
+    double rate = 15.0;       // Hz
+    double latency = 0.09;    // 拍照到算出结果 s
+    double miss = 0.05;       // 看得到也有这么大的可能漏掉
     double min_pixels = 22.0; // 边框至少多少个像素才认得出
-    double mount = -0.05;    // 装在机体原点下面多少 m
+    double mount = -0.05;     // 装在机体原点下面多少 m
 
     bool sees(const Odom& s, const PadInfo& pad, bool outer) const
     {
@@ -183,7 +188,7 @@ public:
     MarkerCamera camera;
     Random random;
     double now = 0.0;
-    double odom_noise = 0.02;  // 定位误差 m
+    double odom_noise = 0.02; // 定位误差 m
     double velocity_noise = 0.04;
 
     void add_uav(const Airframe& airframe, const Vec3& p, double yaw)

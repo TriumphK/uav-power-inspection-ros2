@@ -83,8 +83,8 @@ public:
         }
 
         // 在地上而且没有让它往上走，就慢慢转着等
-        const bool going_up = (std::isfinite(sp.p.z()) && sp.p.z() > s.p.z() + 0.05) ||
-                              (std::isfinite(sp.v.z()) && sp.v.z() > 0.05);
+        const bool going_up =
+            (std::isfinite(sp.p.z()) && sp.p.z() > s.p.z() + 0.05) || (std::isfinite(sp.v.z()) && sp.v.z() > 0.05);
         if (landed && !going_up)
         {
             if (!sp.arm)

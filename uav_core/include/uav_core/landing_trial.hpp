@@ -17,16 +17,16 @@ struct LandingCase
     uint64_t seed = 1;
     Airframe airframe = Airframe::x500();
     PlatformSim::Motion motion = PlatformSim::Motion::Still;
-    double speed = 0.0;    // 平台速度 m/s
+    double speed = 0.0;     // 平台速度 m/s
     double path_size = 6.0; // 走的圈多大 m
     double pad_size = 1.0;
-    double deck = 0.0;     // 坪面离地多高 m
-    double wind = 0.0;     // m/s
+    double deck = 0.0; // 坪面离地多高 m
+    double wind = 0.0; // m/s
     double gust = 0.0;
-    double start_range = 8.0; // 一开始离多远 m
+    double start_range = 8.0;     // 一开始离多远 m
     double telemetry_error = 0.5; // 平台自己报告的位置差多少 m
-    double miss = 0.05;    // 标识漏检
-    double latency = 0.09; // s
+    double miss = 0.05;           // 标识漏检
+    double latency = 0.09;        // s
     // 飞控跟得快不快。PX4 默认的参数比内置飞控慢：速度环 1.8，姿态环 6.5
     double vel_gain = ControllerGains().vel_xy; // 1/s
     double att_gain = ControllerGains().att;    // 1/s
@@ -63,13 +63,13 @@ struct LandingCase
 
 struct LandingResult
 {
-    bool landed = false;   // 停在坪面上，电机停了
-    bool good = false;     // 落得好：没偏出去、没砸、没拖着滑
-    double offset = 1e9;   // 离坪面中心 m
-    double sink = 0.0;     // 碰到时往下的速度 m/s
-    double slide = 0.0;    // 碰到时和坪面的相对速度 m/s
-    double tilt = 0.0;     // rad
-    double time = 0.0;     // 从开始降落到停稳 s
+    bool landed = false; // 停在坪面上，电机停了
+    bool good = false;   // 落得好：没偏出去、没砸、没拖着滑
+    double offset = 1e9; // 离坪面中心 m
+    double sink = 0.0;   // 碰到时往下的速度 m/s
+    double slide = 0.0;  // 碰到时和坪面的相对速度 m/s
+    double tilt = 0.0;   // rad
+    double time = 0.0;   // 从开始降落到停稳 s
     int climbs = 0;
 };
 

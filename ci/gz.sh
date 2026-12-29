@@ -17,7 +17,7 @@ load(){ (while sleep 60; do echo "$(date +%T) $(uptime | sed 's/.*load/load/') $
 
 [ -n "$RL" ] && FLEETARGS="$FLEETARGS landing_policy:=$(ros2 pkg prefix --share uav_rl_landing)/policies/landing.txt"
 s_fly(){ sec 飞行 $UAVS $ITEMS; load; up sim ros2 launch uav_simu ${WORLD:-line}_world_launch.py uavs:=${UAVS:-3} gui:=false folder:=/tmp/world $SIMARGS; up fleet ros2 launch uav_fleet fleet_launch.py uavs:=${UAVS:-3} model:=${MODEL:-x500} site:=${SITE:-line_220kv} $FLEETARGS; up land ros2 launch uav_landing landing_marker_launch.py uavs:=${UAVS:-3} model:=${MODEL:-x500} site:=${SITE:-line_220kv}
-  [ -n "$LANDLOG" ] && up landlog python3 $CI/landlog.py
+  [ -n "$LANDLOG" ] && up landlog python3 $CI/landlog.py $([ "$LANDLOG" = all ] && echo all)
   [ -n "$DRIFT" ] && up drift python3 $CI/driftlog.py ${UAVS:-3}
   timeout ${LIMIT:-5400} ros2 run uav_simu flight_trial.py --uavs ${UAVS:-3} --model ${MODEL:-x500} --site ${SITE:-line_220kv} --items ${ITEMS:-form move split single pad platform home} $TRIALARGS > $OUT/trial.log 2>&1; echo "退出码 $?"; cat $OUT/trial.log
   say land "landing_marker_node" 40; say fleet "uav_agent_node|fleet_manager_node" ${SAY:-60}; tail -5 $OUT/load.log; errs sim fleet land; [ -n "$LANDLOG" ] && cat $OUT/landlog.log; [ -n "$DRIFT" ] && head -${DRIFT} $OUT/drift.log; down; }

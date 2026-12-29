@@ -26,4 +26,4 @@
 ### 降落到会走的机器人上
 标识贴在机器人顶上（编号 50 到 63），再让它往 `/pads` 发自己的位置，格式见 [LandingPad.msg](../uav_interfaces/msg/LandingPad.msg)。位置差一米以内都行，只是用来飞到附近，最后靠相机对准。仿真里的例子见 [platform_node](../uav_simu/doc/platform_node.md)。
 
-顶面要平、比脚架大一圈，边上最好有一点挡边。真机第一次试，先让平台停着，再慢慢加速。
+顶面要平、比脚架大一圈，边上最好有一点挡边。真机第一次试，先让平台停着，再慢慢加速。飞控是 PX4 的，先照[这里](../uav_autopilot/doc/px4_autopilot_node.md#用在真机上)改两个参数；从平台上再起飞以前，先让平台停下来。

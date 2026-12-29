@@ -168,8 +168,9 @@ public:
             {
                 const double x = m.in ? smooth_step(progress()) : 1.0;
                 const double from = center.z() + m.from.z();
-                s.v.z() = (1.0 - x) * out.v.z() +
-                          (m.in && blend_total > 1e-6 ? (m.height - from) * smooth_step_rate(progress()) / blend_total : 0.0);
+                s.v.z() =
+                    (1.0 - x) * out.v.z() +
+                    (m.in && blend_total > 1e-6 ? (m.height - from) * smooth_step_rate(progress()) / blend_total : 0.0);
             }
             s.a = acc - Vec3(offset.x(), offset.y(), 0.0) * (yaw_rate * yaw_rate);
             s.yaw = wrap_angle(yaw + m.yaw);

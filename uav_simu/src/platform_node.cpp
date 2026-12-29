@@ -35,7 +35,8 @@ public:
         pads_pub_ = this->create_publisher<uav_interfaces::msg::LandingPad>("/pads", rclcpp::SensorDataQoS());
         velocity_pub_ = this->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 5);
         odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
-            "odom", rclcpp::SensorDataQoS(), [this](const nav_msgs::msg::Odometry::ConstSharedPtr msg) { on_odom(*msg); });
+            "odom", rclcpp::SensorDataQoS(),
+            [this](const nav_msgs::msg::Odometry::ConstSharedPtr msg) { on_odom(*msg); });
         timer_ = rclcpp::create_timer(this, this->get_clock(), 50ms, std::bind(&PlatformNode::on_timer, this));
     }
 
@@ -74,7 +75,8 @@ private:
             motion.clear();
             return;
         }
-        const double want_speed = this->get_parameter("speed").as_double(), want_size = this->get_parameter("size").as_double();
+        const double want_speed = this->get_parameter("speed").as_double(),
+                     want_size = this->get_parameter("size").as_double();
         if (want != motion || want_speed != speed || want_size != size)
         {
             motion = want;

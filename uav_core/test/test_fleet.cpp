@@ -38,7 +38,8 @@ PathPoint at(double x, double y, double z)
     return p;
 }
 
-std::string order(FleetSim& s, FleetOrder::Type type, const std::string& pattern = "", const std::vector<PathPoint>& path = {})
+std::string order(FleetSim& s, FleetOrder::Type type, const std::string& pattern = "",
+                  const std::vector<PathPoint>& path = {})
 {
     FleetOrder o;
     o.type = type;

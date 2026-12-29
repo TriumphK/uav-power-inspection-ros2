@@ -28,8 +28,8 @@ public:
     double agent_step = 0.02;
 
     // 量下来的结果
-    double closest = 1e9;       // 两架外廓之间最近多少 m（都在天上时）
-    double map_margin = 1e9;    // 离障碍物最近时，比安全距离还多多少
+    double closest = 1e9;    // 两架外廓之间最近多少 m（都在天上时）
+    double map_margin = 1e9; // 离障碍物最近时，比安全距离还多多少
     double max_speed = 0.0;
 
     void add(const Airframe& airframe, const Vec3& p, double yaw, AgentConfig config)
@@ -51,7 +51,7 @@ public:
     }
 
     // 一直跑到条件成立，返回有没有等到
-    template<typename F>
+    template <typename F>
     bool run_until(F done, double limit)
     {
         const double until = world.now + limit;
@@ -120,7 +120,8 @@ private:
             std::vector<Neighbor> others;
             for (const auto& r : heard)
             {
-                if (r.id != agents[i].config.id && r.stamp >= 0.0 && r.mode != UavMode::Landed && r.mode != UavMode::Offline)
+                if (r.id != agents[i].config.id && r.stamp >= 0.0 && r.mode != UavMode::Landed &&
+                    r.mode != UavMode::Offline)
                 {
                     Neighbor n;
                     n.id = r.id;

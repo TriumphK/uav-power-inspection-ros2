@@ -107,7 +107,8 @@ public:
         }
         const float scale = std::min(1.0F, max_norm / (std::sqrt(norm) + 1e-6F));
         ++steps;
-        const float c1 = 1.0F - std::pow(0.9F, static_cast<float>(steps)), c2 = 1.0F - std::pow(0.999F, static_cast<float>(steps));
+        const float c1 = 1.0F - std::pow(0.9F, static_cast<float>(steps)),
+                    c2 = 1.0F - std::pow(0.999F, static_cast<float>(steps));
         for (size_t l = 0; l < w.size(); ++l)
         {
             adam(w[l], gw[l], mw[l], vw[l], scale, rate, c1, c2);
@@ -130,7 +131,7 @@ private:
         steps = 0;
     }
 
-    template<typename T>
+    template <typename T>
     static void adam(T& x, const T& g, T& m, T& v, float scale, float rate, float c1, float c2)
     {
         m = 0.9F * m + 0.1F * scale * g;

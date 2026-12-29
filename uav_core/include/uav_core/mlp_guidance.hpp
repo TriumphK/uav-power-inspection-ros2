@@ -60,13 +60,20 @@ public:
     {
         const double off = std::hypot(in.error.x(), in.error.y());
         const double near_scale = 1.0 / (0.3 + off); // 离得近时看得更细
-        return {clamp(in.error.x() / 3.0, -2.0, 2.0), clamp(in.error.y() / 3.0, -2.0, 2.0),
-                in.error.x() * near_scale, in.error.y() * near_scale,
-                clamp(in.rate.x(), -3.0, 3.0), clamp(in.rate.y(), -3.0, 3.0),
-                in.pad_v.x(), in.pad_v.y(),
-                clamp(in.height / 2.0, -0.5, 2.0), in.climb,
-                clamp(in.age / 0.5, 0.0, 2.0), in.may_descend ? 1.0 : 0.0,
-                previous.x() / 2.0, previous.y() / 2.0};
+        return {clamp(in.error.x() / 3.0, -2.0, 2.0),
+                clamp(in.error.y() / 3.0, -2.0, 2.0),
+                in.error.x() * near_scale,
+                in.error.y() * near_scale,
+                clamp(in.rate.x(), -3.0, 3.0),
+                clamp(in.rate.y(), -3.0, 3.0),
+                in.pad_v.x(),
+                in.pad_v.y(),
+                clamp(in.height / 2.0, -0.5, 2.0),
+                in.climb,
+                clamp(in.age / 0.5, 0.0, 2.0),
+                in.may_descend ? 1.0 : 0.0,
+                previous.x() / 2.0,
+                previous.y() / 2.0};
     }
 
     static Vec3 action(const std::vector<double>& out)

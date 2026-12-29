@@ -164,7 +164,8 @@ inline std::vector<uav_core::PadInfo> load_pads(const std::string& path)
         uav_core::PadInfo p;
         p.name = n["name"].as<std::string>();
         p.id = n["id"].as<int>();
-        p.p = uav_core::Vec3(n["position"][0].as<double>(), n["position"][1].as<double>(), n["position"][2].as<double>());
+        p.p =
+            uav_core::Vec3(n["position"][0].as<double>(), n["position"][1].as<double>(), n["position"][2].as<double>());
         p.yaw = n["yaw"] ? n["yaw"].as<double>() * uav_core::kPi / 180.0 : 0.0;
         p.size = n["size"] ? n["size"].as<double>() : 1.0;
         p.moving = n["moving"] && n["moving"].as<bool>();

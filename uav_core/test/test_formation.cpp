@@ -186,7 +186,8 @@ TEST(Safety, RemembersLostNeighbor)
     self.p = Vec3(0.0, 0.0, 5.0);
     const double later = filter.config.neighbor_age + 5.0;
     EXPECT_LT(filter.filter(self, 0.4, Vec3(4.0, 0.0, 0.0), {n}, nullptr, later).v.x(), 3.5);
-    EXPECT_NEAR(filter.filter(self, 0.4, Vec3(4.0, 0.0, 0.0), {n}, nullptr, later + filter.config.lost_memory).v.x(), 4.0, 0.5);
+    EXPECT_NEAR(filter.filter(self, 0.4, Vec3(4.0, 0.0, 0.0), {n}, nullptr, later + filter.config.lost_memory).v.x(),
+                4.0, 0.5);
 }
 
 int main(int argc, char** argv)

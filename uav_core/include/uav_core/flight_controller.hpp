@@ -15,22 +15,24 @@ namespace uav_core
 {
 struct ControllerGains
 {
-    double pos_xy = 1.2, pos_z = 1.4;                  // 1/s
-    double vel_xy = 3.2, vel_z = 5.0;                  // 1/s
-    double vel_i_xy = 0.8, vel_i_z = 1.5;              // 1/s^2
-    double att = 9.0, att_yaw = 2.8;                   // 1/s
-    double rate = 26.0, rate_yaw = 9.0;                // 1/s
-    double max_rate = 4.0, max_yaw_rate = 1.6;         // rad/s
-    double max_tilt = 0.61;                            // rad，35 度
+    double pos_xy = 1.2, pos_z = 1.4;                   // 1/s
+    double vel_xy = 3.2, vel_z = 5.0;                   // 1/s
+    double vel_i_xy = 0.8, vel_i_z = 1.5;               // 1/s^2
+    double att = 9.0, att_yaw = 2.8;                    // 1/s
+    double rate = 26.0, rate_yaw = 9.0;                 // 1/s
+    double max_rate = 4.0, max_yaw_rate = 1.6;          // rad/s
+    double max_tilt = 0.61;                             // rad，35 度
     double max_xy = 10.0, max_up = 3.0, max_down = 2.0; // m/s
-    double max_acc_up = 5.0, max_acc_down = 5.0;       // m/s^2
+    double max_acc_up = 5.0, max_acc_down = 5.0;        // m/s^2
 };
 
 class FlightController
 {
 public:
-    explicit FlightController(const Airframe& airframe = Airframe::x500(), const ControllerGains& g = ControllerGains()):
-        gains(g), frame(airframe)
+    explicit FlightController(const Airframe& airframe = Airframe::x500(),
+                              const ControllerGains& g = ControllerGains()):
+        gains(g),
+        frame(airframe)
     {
         // 推力、力矩 = M * 四个旋翼的推力
         Eigen::Matrix4d m;

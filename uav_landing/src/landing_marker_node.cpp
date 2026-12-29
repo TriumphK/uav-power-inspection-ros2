@@ -26,8 +26,7 @@ using uav_interfaces::msg::UavState;
 class LandingMarkerNode: public rclcpp::Node
 {
 public:
-    LandingMarkerNode()
-        : Node("landing_marker_node"), detector(static_cast<int>(this->declare_parameter("threads", 1)))
+    LandingMarkerNode(): Node("landing_marker_node"), detector(static_cast<int>(this->declare_parameter("threads", 1)))
     {
         id = static_cast<int>(this->declare_parameter("id", 1));
         always = this->declare_parameter("always", false);
@@ -45,7 +44,8 @@ public:
             detector.sizes[p.id] = p.size;
         }
 
-        detection_pub_ = this->create_publisher<uav_interfaces::msg::PadDetection>("pad_detection", rclcpp::SensorDataQoS());
+        detection_pub_ =
+            this->create_publisher<uav_interfaces::msg::PadDetection>("pad_detection", rclcpp::SensorDataQoS());
         if (marked)
         {
             image_pub_ = this->create_publisher<Image>("down/marked", 2);
@@ -53,15 +53,14 @@ public:
         pads_sub_ = this->create_subscription<uav_interfaces::msg::LandingPad>(
             "/pads", rclcpp::SensorDataQoS().keep_last(20),
             [this](const uav_interfaces::msg::LandingPad::ConstSharedPtr msg) { detector.sizes[msg->id] = msg->size; });
-        states_sub_ = this->create_subscription<UavState>(
-            "/fleet/states", rclcpp::SensorDataQoS().keep_last(20),
-            [this](const UavState::ConstSharedPtr msg)
-            {
-                if (msg->id == id)
-                {
-                    want(always || msg->mode == UavState::LANDING);
-                }
-            });
+        states_sub_ = this->create_subscription<UavState>("/fleet/states", rclcpp::SensorDataQoS().keep_last(20),
+                                                          [this](const UavState::ConstSharedPtr msg)
+                                                          {
+                                                              if (msg->id == id)
+                                                              {
+                                                                  want(always || msg->mode == UavState::LANDING);
+                                                              }
+                                                          });
         if (always)
         {
             want(true);
@@ -90,13 +89,12 @@ private:
             return;
         }
         RCLCPP_INFO(this->get_logger(), "Camera on.");
-        image_sub_ = this->create_subscription<Image>(
-            "down/image", rclcpp::QoS(2),
-            [this](const Image::ConstSharedPtr msg)
-            {
-                pending = msg;
-                try_pending();
-            });
+        image_sub_ = this->create_subscription<Image>("down/image", rclcpp::QoS(2),
+                                                      [this](const Image::ConstSharedPtr msg)
+                                                      {
+                                                          pending = msg;
+                                                          try_pending();
+                                                      });
         info_sub_ = this->create_subscription<sensor_msgs::msg::CameraInfo>(
             "down/camera_info", rclcpp::QoS(2),
             [this](const sensor_msgs::msg::CameraInfo::ConstSharedPtr msg)
@@ -104,17 +102,17 @@ private:
                 camera = {msg->k[0], msg->k[4], msg->k[2], msg->k[5]};
                 have_camera = msg->k[0] > 0.0;
             });
-        odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
-            "odom", rclcpp::SensorDataQoS().keep_last(20),
-            [this](const nav_msgs::msg::Odometry::ConstSharedPtr msg)
-            {
-                odoms.push_back(uav_autopilot::to_odom(*msg));
-                while (odoms.size() > 100)
-                {
-                    odoms.pop_front();
-                }
-                try_pending();
-            });
+        odom_sub_ =
+            this->create_subscription<nav_msgs::msg::Odometry>("odom", rclcpp::SensorDataQoS().keep_last(20),
+                                                               [this](const nav_msgs::msg::Odometry::ConstSharedPtr msg)
+                                                               {
+                                                                   odoms.push_back(uav_autopilot::to_odom(*msg));
+                                                                   while (odoms.size() > 100)
+                                                                   {
+                                                                       odoms.pop_front();
+                                                                   }
+                                                                   try_pending();
+                                                               });
     }
 
     // 拍照那一刻的位姿
@@ -155,9 +153,11 @@ private:
         }
         const int width = static_cast<int>(image->width), height = static_cast<int>(image->height);
         const int channels = image->encoding == "mono8" ? 1 : 3;
-        if (image->data.size() < static_cast<size_t>(image->step) * height || (channels == 3 && image->encoding != "rgb8" && image->encoding != "bgr8"))
+        if (image->data.size() < static_cast<size_t>(image->step) * height ||
+            (channels == 3 && image->encoding != "rgb8" && image->encoding != "bgr8"))
         {
-            RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000, "Cannot use %s images.", image->encoding.c_str());
+            RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000, "Cannot use %s images.",
+                                 image->encoding.c_str());
             return;
         }
         gray.resize(static_cast<size_t>(width) * height);

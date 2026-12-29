@@ -49,7 +49,8 @@ public:
 private:
     static double pick(const image_u8_t* im, double u, double v)
     {
-        return im->buf[static_cast<int>(v * im->height) * im->stride + static_cast<int>(u * im->width)] > 127 ? 230.0 : 25.0;
+        return im->buf[static_cast<int>(v * im->height) * im->stride + static_cast<int>(u * im->width)] > 127 ? 230.0
+                                                                                                              : 25.0;
     }
 
     image_u8_t* big = nullptr;
@@ -64,14 +65,17 @@ struct View
 };
 
 // 从 p 往下看：每个像素取 3 x 3 个点平均
-View shoot(const Pad& pad, double pad_yaw, const Vec3& p, double roll, double pitch, double yaw, const uav_landing::CameraModel& k,
-           uav_core::Random& random)
+View shoot(const Pad& pad, double pad_yaw, const Vec3& p, double roll, double pitch, double yaw,
+           const uav_landing::CameraModel& k, uav_core::Random& random)
 {
     View v;
     v.p = p;
     Mat3 down;
     down << 0.0, -1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0;
-    v.r = (Eigen::AngleAxisd(yaw, Vec3::UnitZ()) * Eigen::AngleAxisd(pitch, Vec3::UnitY()) * Eigen::AngleAxisd(roll, Vec3::UnitX())).toRotationMatrix() * down;
+    v.r = (Eigen::AngleAxisd(yaw, Vec3::UnitZ()) * Eigen::AngleAxisd(pitch, Vec3::UnitY()) *
+           Eigen::AngleAxisd(roll, Vec3::UnitX()))
+              .toRotationMatrix() *
+          down;
     v.image.resize(640 * 480);
     const double c = std::cos(-pad_yaw), s = std::sin(-pad_yaw);
     for (int y = 0; y < 480; ++y)
@@ -81,7 +85,8 @@ View shoot(const Pad& pad, double pad_yaw, const Vec3& p, double roll, double pi
             double sum = 0.0;
             for (int i = 0; i < 9; ++i)
             {
-                const Vec3 ray = v.r * Vec3((x + (i % 3 + 0.5) / 3.0 - k.cx) / k.fx, (y + (i / 3 + 0.5) / 3.0 - k.cy) / k.fy, 1.0);
+                const Vec3 ray =
+                    v.r * Vec3((x + (i % 3 + 0.5) / 3.0 - k.cx) / k.fx, (y + (i / 3 + 0.5) / 3.0 - k.cy) / k.fy, 1.0);
                 const Vec3 hit = p + ray * (-p.z() / ray.z());
                 sum += pad.at(c * hit.x() - s * hit.y(), s * hit.x() + c * hit.y());
             }

@@ -63,12 +63,12 @@ struct FleetSlot
 // 编队的阶段，数值和 FormationReference.msg 一致
 enum class FleetPhase : uint8_t
 {
-    Idle = 0,     // 没有编队
+    Idle = 0,      // 没有编队
     Gathering = 1, // 等人到齐
-    Forming = 2,  // 正在排队形
-    Holding = 3,  // 排好了，停着
-    Moving = 4,   // 排好了，在走
-    Homing = 5    // 解散，各自回家
+    Forming = 2,   // 正在排队形
+    Holding = 3,   // 排好了，停着
+    Moving = 4,    // 排好了，在走
+    Homing = 5     // 解散，各自回家
 };
 
 struct FleetReference

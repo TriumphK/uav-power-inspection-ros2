@@ -18,7 +18,7 @@ namespace uav_core
 struct Slot
 {
     Vec3 offset = Vec3::Zero();
-    double yaw = 0.0;           // 相对编队前方转多少，相机要朝向线路时用
+    double yaw = 0.0;            // 相对编队前方转多少，相机要朝向线路时用
     double height = nan_value(); // 不是 NaN 时，不跟着编队升降，一直飞在这个高度
 };
 
@@ -86,7 +86,8 @@ public:
                 else
                 {
                     const double a = 2.0 * kPi * (middle ? i - 1 : i) / std::max(1, ring);
-                    const double r = n == 1 ? 0.0 : std::max(d / (2.0 * std::sin(kPi / std::max(2, ring))), middle ? d : 0.0);
+                    const double r =
+                        n == 1 ? 0.0 : std::max(d / (2.0 * std::sin(kPi / std::max(2, ring))), middle ? d : 0.0);
                     p = Vec3(r * std::cos(a), r * std::sin(a), 0.0);
                 }
             }

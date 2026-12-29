@@ -10,6 +10,10 @@
 | `px4_msgs` | https://github.com/PX4/px4_msgs/tree/release/1.18 |
 | x500 的模型 | https://github.com/PX4/PX4-gazebo-models |
 | 浙大 FAST 实验室的 250 mm 无人机，用的也是 PX4 | https://github.com/ZJU-FAST-Lab/Fast-Drone-250 |
+| PX4 怎么判断落地，水平速度的限制在这里 | https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/land_detector/MulticopterLandDetector.cpp |
+| PX4 上锁以后自动记陀螺仪的零偏 | https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/gyro_calibration/GyroCalibration.cpp |
+| PX4 每种飞行模式要有什么才肯解锁 | https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/commander/ModeUtil/mode_requirements.cpp |
+| PX4 怎么接 Gazebo 的磁罗盘 | https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/simulation/gz_bridge/GZBridge.cpp |
 
 ### 算法
 | 用在哪里 | 资料 | 链接 |

@@ -13,8 +13,10 @@ TEST(PadTracker, FollowsTurningPad)
     PadTracker tracker;
     tracker.reset(true);
     const double speed = 1.0, radius = 3.0;
-    const auto place = [&](double t) { return Vec3(radius * std::sin(speed * t / radius), radius * (1.0 - std::cos(speed * t / radius)), 0.4); };
-    const auto velocity = [&](double t) { return Vec3(speed * std::cos(speed * t / radius), speed * std::sin(speed * t / radius), 0.0); };
+    const auto place = [&](double t)
+    { return Vec3(radius * std::sin(speed * t / radius), radius * (1.0 - std::cos(speed * t / radius)), 0.4); };
+    const auto velocity = [&](double t)
+    { return Vec3(speed * std::cos(speed * t / radius), speed * std::sin(speed * t / radius), 0.0); };
     double p_error = 0.0, v_error = 0.0;
     int n = 0;
     for (int k = 0; k < 300; ++k)

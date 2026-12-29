@@ -41,7 +41,11 @@ struct Step
 class Explorer: public LandingGuidance
 {
 public:
-    Explorer(const uav_core::Mlp& a, const uav_core::Mlp& c, double spread, uint64_t seed): actor(a), critic(c), sigma(spread), random(seed)
+    Explorer(const uav_core::Mlp& a, const uav_core::Mlp& c, double spread, uint64_t seed):
+        actor(a),
+        critic(c),
+        sigma(spread),
+        random(seed)
     {
     }
 
@@ -62,7 +66,8 @@ public:
             if (!steps.empty())
             {
                 // 每过一步扣一点时间；离得远多扣一点；越来越近就加分
-                steps.back().reward += static_cast<float>(gamma_ * potential - before - MlpGuidance::period * (1.0 + 0.5 * std::min(off, 1.5)));
+                steps.back().reward += static_cast<float>(gamma_ * potential - before -
+                                                          MlpGuidance::period * (1.0 + 0.5 * std::min(off, 1.5)));
             }
             before = potential;
             Step s;
@@ -111,7 +116,11 @@ std::array<float, outputs> label(const Vec3& v)
 class Student: public LandingGuidance
 {
 public:
-    Student(const uav_core::Mlp& a, std::shared_ptr<RuleGuidance> t, bool lead, uint64_t seed): actor(a), teacher(std::move(t)), teacher_flies(lead), random(seed)
+    Student(const uav_core::Mlp& a, std::shared_ptr<RuleGuidance> t, bool lead, uint64_t seed):
+        actor(a),
+        teacher(std::move(t)),
+        teacher_flies(lead),
+        random(seed)
     {
     }
 
@@ -162,7 +171,8 @@ float final_reward(const LandingResult& r, const LandingCase& c)
     {
         return -10.0F;
     }
-    const double cost = 8.0 * r.offset / c.pad_size + 3.0 * std::max(0.0, r.slide - 0.15) + 4.0 * std::max(0.0, r.sink - 0.5) + 4.0 * std::max(0.0, r.tilt - 0.12);
+    const double cost = 8.0 * r.offset / c.pad_size + 3.0 * std::max(0.0, r.slide - 0.15) +
+                        4.0 * std::max(0.0, r.sink - 0.5) + 4.0 * std::max(0.0, r.tilt - 0.12);
     return static_cast<float>((r.good ? 10.0 : 0.0) - cost);
 }
 
@@ -205,7 +215,8 @@ int main(int argc, char** argv)
     const int threads = std::max(1U, std::thread::hardware_concurrency());
     uav_core::Random random(21);
     const auto start = std::chrono::steady_clock::now();
-    const auto seconds = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); };
+    const auto seconds = [&]
+    { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); };
 
     Network actor({inputs, 64, 64, outputs}, 1, 0.05), critic({inputs, 64, 64, 1}, 2, 0.1);
     std::vector<int> order;
@@ -262,7 +273,8 @@ int main(int argc, char** argv)
                 actor.backward(error, 1e-3F, 1.0F);
             }
         }
-        std::printf("模仿 第 %d 遍 %zu 步，误差 %.4f，打分 %.3f，%.0f s\n", pass + 1, lessons.size(), loss, value_of(actor.to_mlp(), 3000000, 1000, threads), seconds());
+        std::printf("模仿 第 %d 遍 %zu 步，误差 %.4f，打分 %.3f，%.0f s\n", pass + 1, lessons.size(), loss,
+                    value_of(actor.to_mlp(), 3000000, 1000, threads), seconds());
         std::fflush(stdout);
     }
 
@@ -274,7 +286,7 @@ int main(int argc, char** argv)
     for (int round = 0; round < rounds; ++round)
     {
         const double progress = static_cast<double>(round) / rounds;
-        const double sigma = std::exp(-1.4 - 1.3 * progress);           // 越往后试得越少
+        const double sigma = std::exp(-1.4 - 1.3 * progress); // 越往后试得越少
         const float rate = static_cast<float>(3e-4 * (1.0 - 0.9 * progress));
         const double level = std::min(1.0, 0.5 + 1.0 * progress);
         const auto net = actor.to_mlp(), judge = critic.to_mlp();
@@ -385,8 +397,9 @@ int main(int argc, char** argv)
                 best_net = now;
                 best_net.save(output, "降落：怎么追平台、降多快。uav_rl_landing/train_landing 训练");
             }
-            std::printf("第 %3d 轮 试飞落好 %3d/%d，打分 %.3f（最好 %.3f），会走的平台落好 %.1f%%，用时中位 %.1f s，%.0f s\n", round + 1, ok, n, v, best,
-                        100.0 * s.good / s.count, Score::at(s.time, 0.5), seconds());
+            std::printf(
+                "第 %3d 轮 试飞落好 %3d/%d，打分 %.3f（最好 %.3f），会走的平台落好 %.1f%%，用时中位 %.1f s，%.0f s\n",
+                round + 1, ok, n, v, best, 100.0 * s.good / s.count, Score::at(s.time, 0.5), seconds());
             std::fflush(stdout);
         }
     }

@@ -50,7 +50,8 @@ public:
             map = uav_core::load_world_map(map_file);
         }
 
-        reference_pub_ = this->create_publisher<FormationReference>("/fleet/reference", rclcpp::SensorDataQoS().keep_last(1));
+        reference_pub_ =
+            this->create_publisher<FormationReference>("/fleet/reference", rclcpp::SensorDataQoS().keep_last(1));
         marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>("/fleet/markers", 5);
         states_sub_ = this->create_subscription<uav_interfaces::msg::UavState>(
             "/fleet/states", rclcpp::SensorDataQoS().keep_last(50),
@@ -60,8 +61,8 @@ public:
                 states[msg->id] = *msg;
             });
         command_srv_ = this->create_service<FleetCommand>(
-            "/fleet/command", [this](const FleetCommand::Request::SharedPtr request, FleetCommand::Response::SharedPtr response)
-            { on_command(*request, *response); });
+            "/fleet/command", [this](const FleetCommand::Request::SharedPtr request,
+                                     FleetCommand::Response::SharedPtr response) { on_command(*request, *response); });
         timer_ = rclcpp::create_timer(this, this->get_clock(), 20ms, std::bind(&FleetManagerNode::on_timer, this));
     }
 
@@ -115,7 +116,8 @@ private:
     {
         using visualization_msgs::msg::Marker;
         visualization_msgs::msg::MarkerArray all;
-        const auto make = [this](const std::string& ns, int id, int type, double sx, double sy, double sz, std::array<float, 4> c)
+        const auto make =
+            [this](const std::string& ns, int id, int type, double sx, double sy, double sz, std::array<float, 4> c)
         {
             Marker m;
             m.header.frame_id = "map";
@@ -138,11 +140,13 @@ private:
         for (const auto& [id, s] : states)
         {
             const bool in = s.mode == uav_interfaces::msg::UavState::FORMATION;
-            const bool alone = s.mode == uav_interfaces::msg::UavState::TASK || s.mode == uav_interfaces::msg::UavState::FLY;
-            const std::array<float, 4> color = in ? std::array<float, 4>{0.2F, 0.6F, 1.0F, 1.0F}
-                                              : alone ? std::array<float, 4>{1.0F, 0.6F, 0.1F, 1.0F}
-                                                      : std::array<float, 4>{0.7F, 0.7F, 0.7F, 1.0F};
-            auto body = make("uav", id, Marker::CYLINDER, 2.0 * zoom * s.radius, 2.0 * zoom * s.radius, 0.12 * zoom, color);
+            const bool alone =
+                s.mode == uav_interfaces::msg::UavState::TASK || s.mode == uav_interfaces::msg::UavState::FLY;
+            const std::array<float, 4> color = in      ? std::array<float, 4>{0.2F, 0.6F, 1.0F, 1.0F}
+                                               : alone ? std::array<float, 4>{1.0F, 0.6F, 0.1F, 1.0F}
+                                                       : std::array<float, 4>{0.7F, 0.7F, 0.7F, 1.0F};
+            auto body =
+                make("uav", id, Marker::CYLINDER, 2.0 * zoom * s.radius, 2.0 * zoom * s.radius, 0.12 * zoom, color);
             body.pose.position = s.position;
             all.markers.push_back(body);
             auto nose = make("nose", id, Marker::ARROW, 1.8 * zoom * s.radius, 0.08 * zoom, 0.08 * zoom, color);
@@ -158,7 +162,8 @@ private:
         }
         for (const auto& s : r.slots)
         {
-            auto slot = make("slot", s.id, Marker::SPHERE, 0.25 * zoom, 0.25 * zoom, 0.25 * zoom, {0.3F, 1.0F, 0.4F, 0.6F});
+            auto slot =
+                make("slot", s.id, Marker::SPHERE, 0.25 * zoom, 0.25 * zoom, 0.25 * zoom, {0.3F, 1.0F, 0.4F, 0.6F});
             uav_fleet::from_vec(s.p, slot.pose.position);
             all.markers.push_back(slot);
         }

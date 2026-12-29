@@ -18,14 +18,14 @@ namespace uav_core
 struct PadInfo
 {
     std::string name;
-    int id = 0;              // 标识的编号，大码、小码相同
-    bool moving = false;     // 是不是会走的平台
-    Vec3 p = Vec3::Zero();   // 坪面中心；会走的平台填最近一次报告的位置
+    int id = 0;            // 标识的编号，大码、小码相同
+    bool moving = false;   // 是不是会走的平台
+    Vec3 p = Vec3::Zero(); // 坪面中心；会走的平台填最近一次报告的位置
     Vec3 v = Vec3::Zero();
     double yaw = 0.0;
-    double stamp = -1.0;     // 平台报告位置的时间，固定的不用管
-    double size = 1.0;       // 标识的边长（含白边）m
-    bool marker = true;      // false：没有标识，只按坐标落
+    double stamp = -1.0; // 平台报告位置的时间，固定的不用管
+    double size = 1.0;   // 标识的边长（含白边）m
+    bool marker = true;  // false：没有标识，只按坐标落
 };
 
 // 一个码的四个角在坪面上的位置，顺序和 apriltag 库一样：从左下角开始逆时针

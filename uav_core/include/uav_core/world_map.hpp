@@ -191,8 +191,8 @@ public:
     {
     }
 
-    double extra = 0.3;       // 规划时比避碰多留一点余量 m
-    double cell = 0.15;       // 室内栅格 m
+    double extra = 0.3;        // 规划时比避碰多留一点余量 m
+    double cell = 0.15;        // 室内栅格 m
     double climb_margin = 2.0; // 翻过去时比安全距离再高多少 m
 
     std::vector<Vec3> route(const Vec3& a, const Vec3& b) const
@@ -291,7 +291,8 @@ private:
                     const int n = ny * w + nx;
                     const float m = free_margin(n);
                     // 起点和终点附近放宽，其他地方要留够余量
-                    const bool near_end = (center(n) - Vec3(a.x(), a.y(), z)).norm() < 0.6 || (center(n) - target).norm() < 0.6;
+                    const bool near_end =
+                        (center(n) - Vec3(a.x(), a.y(), z)).norm() < 0.6 || (center(n) - target).norm() < 0.6;
                     if (m < (near_end ? std::min(e, extra) : extra) && n != goal)
                     {
                         continue;

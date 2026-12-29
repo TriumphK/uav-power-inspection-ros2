@@ -42,24 +42,24 @@ struct LandingConfig
     double chase_speed = 3.0;     // 追平台最快多少，相对平台 m/s
     double cone = 0.14;           // 允许偏多少：cone + cone_slope * 高度 m
     double cone_slope = 0.16;
-    double commit_error = 0.13;   // 进入最后一段时，最多偏多少 m
-    double commit_slide = 0.40;   // 进入最后一段时，和平台的相对速度最大多少 m/s
-    double search_time = 25.0;    // 找多久算找不到 s
-    int max_climb = 6;            // 拉起来几次还不行就放弃
-    bool blind_ok = false;        // 找不到标识时，按坐标落（只对固定的）
+    double commit_error = 0.13; // 进入最后一段时，最多偏多少 m
+    double commit_slide = 0.40; // 进入最后一段时，和平台的相对速度最大多少 m/s
+    double search_time = 25.0;  // 找多久算找不到 s
+    int max_climb = 6;          // 拉起来几次还不行就放弃
+    bool blind_ok = false;      // 找不到标识时，按坐标落（只对固定的）
 };
 
 // 追踪和下降的算法看到的东西，都是相对停机坪的
 struct GuidanceInput
 {
-    Vec3 error = Vec3::Zero();     // 坪面中心 - 脚架底部；z 是负的高度
-    Vec3 rate = Vec3::Zero();      // 平台速度 - 自己的速度
+    Vec3 error = Vec3::Zero(); // 坪面中心 - 脚架底部；z 是负的高度
+    Vec3 rate = Vec3::Zero();  // 平台速度 - 自己的速度
     Vec3 pad_v = Vec3::Zero();
-    double height = 0.0;           // 脚架离坪面 m
-    double climb = 0.0;            // 自己往上的速度 m/s
-    double age = 0.0;              // 多久没看到标识 s
+    double height = 0.0; // 脚架离坪面 m
+    double climb = 0.0;  // 自己往上的速度 m/s
+    double age = 0.0;    // 多久没看到标识 s
     double sigma = 0.0;
-    bool may_descend = false;      // 对准了，允许下降
+    bool may_descend = false; // 对准了，允许下降
     double dt = 0.02;
 };
 
@@ -285,7 +285,8 @@ public:
                 }
                 follow(sp, s, off, rate, pad_v, height, now, dt, false);
                 sp.v.z() = clamp(1.2 * (config.align_height - height), -1.0, 1.0);
-                const bool good = seen && error < 0.6 * cone(height) + 0.05 && slide < 0.35 && height < config.align_height + 0.5;
+                const bool good =
+                    seen && error < 0.6 * cone(height) + 0.05 && slide < 0.35 && height < config.align_height + 0.5;
                 good_since = good ? (good_since < 0.0 ? now : good_since) : -1.0;
                 if (good && now - good_since > 0.5)
                 {
@@ -346,7 +347,7 @@ public:
                     climb(now); // 比坪面还低，是从边上掉下去了
                 }
                 else if (height > config.commit_height + 0.35 || now - phase_start > 4.0 ||
-                    (height > 0.12 && error > 2.0 * config.commit_error))
+                         (height > 0.12 && error > 2.0 * config.commit_error))
                 {
                     climb(now);
                 }

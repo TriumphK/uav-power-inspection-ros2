@@ -25,9 +25,7 @@ namespace uav_gz_plugins
     ---状态：/model/<名字>/autopilot/state，[已解锁, 听机载电脑的, 在地上, 电量, 推力 N]，每秒 20 次
     ---参数：<airframe> x500 或者 fast250，<battery> 一开始的电量，<battery_faster> 耗电比真的快多少倍
 */
-class AutopilotSystem: public gz::sim::System,
-                       public gz::sim::ISystemConfigure,
-                       public gz::sim::ISystemPreUpdate
+class AutopilotSystem: public gz::sim::System, public gz::sim::ISystemConfigure, public gz::sim::ISystemPreUpdate
 {
 public:
     void Configure(const gz::sim::Entity& entity, const std::shared_ptr<const sdf::Element>& sdf,
@@ -96,7 +94,8 @@ public:
         if (component)
         {
             component->Data() = motors;
-            ecm.SetChanged(model.Entity(), gz::sim::components::Actuators::typeId, gz::sim::ComponentState::PeriodicChange);
+            ecm.SetChanged(model.Entity(), gz::sim::components::Actuators::typeId,
+                           gz::sim::ComponentState::PeriodicChange);
         }
         if (now - last_state >= 0.05)
         {

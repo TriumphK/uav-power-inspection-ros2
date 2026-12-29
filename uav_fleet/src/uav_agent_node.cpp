@@ -67,8 +67,8 @@ public:
         {
             map = std::make_unique<uav_core::WorldMap>(uav_core::load_world_map(map_file));
             agent->map = map.get();
-            RCLCPP_INFO(this->get_logger(), "Obstacle map: %zu lines, %zu boxes, %s.", map->capsules.size(), map->boxes.size(),
-                        map->indoor ? "indoor" : "outdoor");
+            RCLCPP_INFO(this->get_logger(), "Obstacle map: %zu lines, %zu boxes, %s.", map->capsules.size(),
+                        map->boxes.size(), map->indoor ? "indoor" : "outdoor");
         }
         const std::string site_file = this->declare_parameter("site_file", std::string());
         if (!site_file.empty())
@@ -94,8 +94,7 @@ public:
         odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
             "odom", fast, [this](const nav_msgs::msg::Odometry::ConstSharedPtr msg) { on_odom(*msg); });
         autopilot_sub_ = this->create_subscription<uav_interfaces::msg::AutopilotState>(
-            "autopilot/state", fast,
-            [this](const uav_interfaces::msg::AutopilotState::ConstSharedPtr msg)
+            "autopilot/state", fast, [this](const uav_interfaces::msg::AutopilotState::ConstSharedPtr msg)
             { input.autopilot = uav_autopilot::to_autopilot(*msg); });
         reference_sub_ = this->create_subscription<uav_interfaces::msg::FormationReference>(
             "/fleet/reference", fast,
@@ -105,10 +104,11 @@ public:
                 input.reference = &reference;
             });
         states_sub_ = this->create_subscription<uav_interfaces::msg::UavState>(
-            "/fleet/states", shared, [this](const uav_interfaces::msg::UavState::ConstSharedPtr msg) { on_neighbor(*msg); });
+            "/fleet/states", shared,
+            [this](const uav_interfaces::msg::UavState::ConstSharedPtr msg) { on_neighbor(*msg); });
         pad_sub_ = this->create_subscription<uav_interfaces::msg::LandingPad>(
-            "/pads", shared,
-            [this](const uav_interfaces::msg::LandingPad::ConstSharedPtr msg) { agent->set_pad(uav_fleet::to_pad(*msg)); });
+            "/pads", shared, [this](const uav_interfaces::msg::LandingPad::ConstSharedPtr msg)
+            { agent->set_pad(uav_fleet::to_pad(*msg)); });
         detection_sub_ = this->create_subscription<uav_interfaces::msg::PadDetection>(
             "pad_detection", rclcpp::SensorDataQoS(),
             [this](const uav_interfaces::msg::PadDetection::ConstSharedPtr msg)

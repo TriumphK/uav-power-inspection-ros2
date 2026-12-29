@@ -338,7 +338,8 @@ private:
         {
             if (i + 1 < samples.size())
             {
-                profile[i] = std::min(profile[i], std::sqrt(profile[i + 1] * profile[i + 1] + 2.0 * limits.acc * step_size));
+                profile[i] =
+                    std::min(profile[i], std::sqrt(profile[i + 1] * profile[i + 1] + 2.0 * limits.acc * step_size));
             }
         }
     }
