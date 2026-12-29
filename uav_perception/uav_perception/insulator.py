@@ -20,24 +20,21 @@ def strip_size(discs):
     return WIDTH, (discs + 2 * EDGE) * PITCH
 
 
-def cut_strip(image, camera, first, last, discs):
+def cut_line(image, top, bottom, discs):
     """
-        first、last 是第一片、最后一片的中心在 map 里的位置
+        top、bottom 是第一片、最后一片的中心在图上的位置，像素
         ---返回拉直的一条图，和从这一条换算回原图的矩阵；看不全就返回 None
     """
-    uv, depth = camera.project([first, last])
-    if (depth <= 0.5).any():
-        return None, None
-    axis = (uv[1] - uv[0]) / (discs - 1)        # 图上一片有多长，朝下
-    length = float(np.hypot(*axis))
-    if length < 2.0:
+    top, bottom = np.asarray(top, float), np.asarray(bottom, float)
+    axis = (bottom - top) / (discs - 1)         # 图上一片有多长，朝下
+    if float(np.hypot(*axis)) < 2.0:
         return None, None
     side = np.array([axis[1], -axis[0]])        # 图上朝右，和一片一样长
     if side[0] < 0:
         side = -side
     k = 1.0 / PITCH
     # 条上的 (x, y) -> 原图：中线在 WIDTH / 2，第一片的中心在 (EDGE + 0.5) 片
-    origin = uv[0] - axis * (EDGE + 0.5) - side * (0.5 * WIDTH * k)
+    origin = top - axis * (EDGE + 0.5) - side * (0.5 * WIDTH * k)
     back = np.array([[side[0] * k, axis[0] * k, origin[0]], [side[1] * k, axis[1] * k, origin[1]]])
     width, height = strip_size(discs)
     corners = back @ np.array([[0.3 * width, 0.7 * width, 0.3 * width, 0.7 * width], [PITCH, PITCH, height - PITCH, height - PITCH], [1, 1, 1, 1]])
@@ -45,6 +42,14 @@ def cut_strip(image, camera, first, last, discs):
         return None, None
     strip = cv2.warpAffine(image, back, (width, height), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
     return strip, back
+
+
+def cut_strip(image, camera, first, last, discs):
+    """和 cut_line 一样，first、last 是第一片、最后一片的中心在 map 里的位置"""
+    uv, depth = camera.project([first, last])
+    if (depth <= 0.5).any():
+        return None, None
+    return cut_line(image, uv[0], uv[1], discs)
 
 
 def to_blob(strips):

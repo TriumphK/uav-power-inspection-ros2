@@ -58,7 +58,7 @@ def background(rng, height, width):
 
 
 def paint(rng, discs, defects=True):
-    """返回 (一条图, 每一处是什么)。和 cut_strip 拉直出来的一样大"""
+    """返回 (一条图, 每一处是什么)。和 cut_line 拉直出来的一样大"""
     width, height = strip_size(discs)
     k = 2                                           # 先画大的，再缩小
     picture = background(rng, height * k, width * k)
@@ -189,7 +189,7 @@ def paint(rng, discs, defects=True):
 def load_photos(folder):
     """
         真的照片：folder 里放 名字.png 和 名字.txt
-        ---png 是用 cut_strip 拉直出来的一条；txt 里一行一片，从上往下写 good、missing 或者 burnt
+        ---png 是用 insulator.cut_line 拉直出来的一条；txt 里一行一片，从上往下写 good、missing 或者 burnt
         ---假定拉直得很准，第一片在 EDGE 片以后开始。返回 [(图, 标签)]
     """
     import glob

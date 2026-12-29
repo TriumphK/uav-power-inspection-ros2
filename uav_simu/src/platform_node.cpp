@@ -14,7 +14,7 @@ using namespace std::chrono_literals;
 /*
     顶上带停机坪的机器人：报告停机坪在哪里（/pads），再按 motion 走
     ---motion：still 不动，line 来回，circle 绕圈，eight 走 8 字，wander 随便走，external 听别人的 cmd_vel（遥控、导航）
-       运行时可以改：ros2 param set /platform_node motion circle
+       运行时可以改：ros2 param set /R1/platform_node motion circle
     ---换成真的机器人：里程计或者定位的话题接到 odom，cmd_vel 不用管，其他不变
 */
 class PlatformNode: public rclcpp::Node
@@ -74,11 +74,13 @@ private:
             motion.clear();
             return;
         }
-        if (want != motion)
+        const double want_speed = this->get_parameter("speed").as_double(), want_size = this->get_parameter("size").as_double();
+        if (want != motion || want_speed != speed || want_size != size)
         {
             motion = want;
-            path.start(uav_core::PlatformSim::by_name(motion), state.p, uav_core::yaw_of(state.q), this->get_parameter("speed").as_double(),
-                       this->get_parameter("size").as_double(), random);
+            speed = want_speed;
+            size = want_size;
+            path.start(uav_core::PlatformSim::by_name(motion), state.p, uav_core::yaw_of(state.q), speed, size, random);
             RCLCPP_INFO(this->get_logger(), "%s: %s", pad.name.c_str(), motion.c_str());
         }
         path.pos = state.p;
@@ -94,6 +96,8 @@ private:
     double height = 0.45;
     double noise = 0.03;
     std::string motion;
+    double speed = 0.0;
+    double size = 0.0;
     bool located = false;
     double last_report = -1.0;
     uav_core::Vec3 drift = uav_core::Vec3::Zero();

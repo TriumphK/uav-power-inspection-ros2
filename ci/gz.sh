@@ -15,6 +15,7 @@ sec(){ echo; echo "=================== $* ($(date +%T))"; }
 img(){ for f in "$@"; do [ -f $f ] && { echo "IMG $(basename $f)"; base64 -w 0 $f; echo; }; done; }
 load(){ (while sleep 60; do echo "$(date +%T) $(uptime | sed 's/.*load/load/') $(ps -eo pcpu,comm --sort=-pcpu | sed -n 2,7p | tr '\n' ' ')"; done) > $OUT/load.log 2>&1 & echo $! >> $PIDS; }
 
+[ -n "$RL" ] && FLEETARGS="$FLEETARGS landing_policy:=$(ros2 pkg prefix --share uav_rl_landing)/policies/landing.txt"
 s_fly(){ sec 飞行 $UAVS $ITEMS; load; up sim ros2 launch uav_simu ${WORLD:-line}_world_launch.py uavs:=${UAVS:-3} gui:=false folder:=/tmp/world $SIMARGS; up fleet ros2 launch uav_fleet fleet_launch.py uavs:=${UAVS:-3} model:=${MODEL:-x500} site:=${SITE:-line_220kv} $FLEETARGS; up land ros2 launch uav_landing landing_marker_launch.py uavs:=${UAVS:-3} model:=${MODEL:-x500} site:=${SITE:-line_220kv}
   timeout ${LIMIT:-5400} ros2 run uav_simu flight_trial.py --uavs ${UAVS:-3} --model ${MODEL:-x500} --site ${SITE:-line_220kv} --items ${ITEMS:-form move split single pad platform home} $TRIALARGS > $OUT/trial.log 2>&1; echo "退出码 $?"; cat $OUT/trial.log
   say land "landing_marker_node" 40; say fleet "uav_agent_node|fleet_manager_node" ${SAY:-60}; tail -5 $OUT/load.log; errs sim fleet land; down; }
@@ -29,5 +30,13 @@ s_line(){ sec 巡线 $UAVS; load; up sim ros2 launch uav_simu line_world_launch.
 
 # PX4 自己的输出
 s_px4(){ sec PX4 $UAVS; SIMARGS="flight:=px4 $SIMARGS" KEEP=1 s_fly; echo '--- px4'; grep -hE "\[px4" $OUT/sim.log | sed 's/\x1b\[[0-9;]*m//g' | grep -vE "^\s*$" | cut -c1-200 | head -${PX4LINES:-150}; grep -hE "px4_autopilot_node" $OUT/sim.log | cut -c1-220 | tail -30; }
+
+# 开着界面截图：WHAT=line|room|land
+s_shot(){ sec 截图 $WHAT; load; case $WHAT in
+  line) up sim ros2 launch uav_simu line_world_launch.py uavs:=3 folder:=/tmp/world $SIMARGS; sleep 60; up shots python3 $CI/shots.py line; sleep 45; up task ros2 launch uav_inspection line_inspection_launch.py uavs:=3 folder:=$OUT/report $TASKARGS;;
+  room) up sim ros2 launch uav_simu station_world_launch.py uavs:=${UAVS:-3} folder:=/tmp/world $SIMARGS; sleep 60; up shots python3 $CI/shots.py room; sleep 45; up task ros2 launch uav_inspection room_inspection_launch.py uavs:=${UAVS:-3} folder:=$OUT/report $TASKARGS;;
+  land) up sim ros2 launch uav_simu line_world_launch.py uavs:=1 folder:=/tmp/world platform_motion:=circle platform_speed:=0.5 $SIMARGS; sleep 60; up fleet ros2 launch uav_fleet fleet_launch.py uavs:=1; up land ros2 launch uav_landing landing_marker_launch.py uavs:=1; sleep 15; up shots python3 $CI/shots.py land 9; ros2 run uav_fleet uavctl.py takeoff 1 --height 4; sleep 12; ros2 run uav_fleet uavctl.py land 1 R1;;
+  esac
+  for i in $(seq ${LIMIT:-900}); do sleep 2; kill -0 $(pgrep -f shots.py | head -1) 2>/dev/null || break; done; grep -v "^IMG\|^[A-Za-z0-9+/=]\{300,\}" $OUT/shots.log; grep "^IMG\|^[A-Za-z0-9+/=]\{300,\}" $OUT/shots.log; tail -3 $OUT/load.log; errs sim task fleet land; down; }
 
 for s in "$@"; do "s_$s"; done

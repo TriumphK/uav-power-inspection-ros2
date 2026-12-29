@@ -2,8 +2,8 @@
 顶上带停机坪的机器人：把自己的位置发到 `/pads`，再按设定的样子走。仿真的 launch 会启动它，在 `/R1` 下面。
 
 ```bash
-ros2 param set /R1/platform_node speed 0.8
 ros2 param set /R1/platform_node motion circle      # 运行时就能改
+ros2 param set /R1/platform_node speed 0.8
 ros2 run uav_fleet uavctl.py land 1 R1              # 让 1 号落上去
 ```
 
@@ -16,8 +16,6 @@ ros2 run uav_fleet uavctl.py land 1 R1              # 让 1 号落上去
 | `size` | `3.0` | 半径或者长度 m |
 | `pad_name`、`pad_id`、`pad_size`、`pad_height` | `R1`、`50`、`1.0`、`0.45` | 停机坪的名字、标识编号、边长、离地多高 |
 | `position_noise` | `0.03` | 它自己报告的位置差多少 m |
-
-`speed`、`size` 改了以后，要再改一次 `motion` 才生效。
 
 ### 话题
 

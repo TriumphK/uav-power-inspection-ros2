@@ -49,7 +49,8 @@ class LineMission(Mission):
             if best is not None and math.dist(want, self.at(best)) < 2.5:
                 out[best] = strings
             else:
-                self.say(f'{place} 位置上没有飞机，{" ".join(strings)} 这次看不到')
+                if len(self.uavs) > 1:
+                    self.say(f'{place} 位置上没有飞机，{" ".join(strings)} 这次看不到')
                 for s in strings:
                     self.first.setdefault(s, {})
         return out
@@ -112,11 +113,11 @@ class LineMission(Mission):
                 self.judge_heat(heat, s)
             doubt = [t for t, r in (('insulator', body), ('temperature', heat)) if r is None or r.level != NORMAL]
             if doubt and self.close_look:
-                self.say(f'{s.title} 要抵近再看：' + '；'.join(found[t].text if found.get(t) else '没有看到' for t in doubt))
+                self.say(f'{s.title} 要抵近再看：' + '；'.join(found[t].text for t in doubt if found.get(t)) if found else f'{s.title} 还没有看，要飞过去近看')
                 self.jobs.put((s, doubt))
             for t, r in (('insulator', body), ('temperature', heat)):
-                if r is not None and not (t in doubt and self.close_look):
-                    self.conclude(r)
+                if not (t in doubt and self.close_look):
+                    self.conclude(r or self.unknown(self.uavs[0], tower, s.id, t, '没有看到'))
 
     def judge_heat(self, result, string):
         """和同一回路的另外两相比"""
