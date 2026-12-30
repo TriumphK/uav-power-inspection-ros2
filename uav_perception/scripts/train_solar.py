@@ -25,13 +25,13 @@ GROUPS = {'No-Anomaly': 'normal', 'Offline-Module': 'normal', 'Cell': 'hot', 'Ce
 
 
 class Net(nn.Module):
-    def __init__(self):
+    def __init__(self, c=(24, 32, 48, 64, 80)):
         super().__init__()
 
         def block(a, b, stride):
             return [nn.Conv2d(a, b, 3, stride, 1, bias=False), nn.BatchNorm2d(b), nn.ReLU(True)]
-        self.body = nn.Sequential(*block(1, 16, 1), *block(16, 24, 2), *block(24, 32, 1), *block(32, 48, 2), *block(48, 48, 1))
-        self.head = nn.Sequential(nn.Dropout(0.3), nn.Linear(96, len(KINDS)))
+        self.body = nn.Sequential(*block(1, c[0], 1), *block(c[0], c[1], 2), *block(c[1], c[2], 1), *block(c[2], c[3], 2), *block(c[3], c[4], 1))
+        self.head = nn.Sequential(nn.Dropout(0.3), nn.Linear(2 * c[4], len(KINDS)))
 
     def forward(self, x):
         x = self.body(x)
