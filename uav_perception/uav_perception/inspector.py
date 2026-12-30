@@ -1,3 +1,4 @@
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -6,7 +7,7 @@ import cv2
 import numpy as np
 import yaml
 
-from uav_perception import insulator, person, thermal
+from uav_perception import blade, insulator, person, solar, thermal
 from uav_perception.panel import PanelReader
 from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS, UNKNOWN
 from uav_sites.panels import PANELS, describe, differences
@@ -16,6 +17,7 @@ from uav_sites.panels import PANELS, describe, differences
     机载识别的主体：几张图进来，每台设备、每个检查项目一条结果出去。不依赖 ROS
     ---每次只看点名的那几台设备：它们在图上的位置由站点配置和无人机的位姿算出来，别的地方不看
     ---只回传结果；有问题的附一张几 KB 的小图，原图留在机载电脑上
+    ---inspect 是停下来看几张；start_scan 是一边飞一边看，来一张算一张，最后一起下结论
 """
 
 
@@ -40,6 +42,8 @@ class Finding:
     confidence: float = 1.0
     position: tuple = (float('nan'),) * 3
     picture: np.ndarray = field(default=None, repr=False)
+    kind: str = ''                   # 哪一种问题：光伏、叶片用
+    detail: tuple = ()               # 别的数
 
 
 def grade(count, rules):
@@ -59,19 +63,31 @@ class Inspector:
         self.reader = None
         self.people = None
         self.strings = None
-        with open(os.path.join(share, 'config', 'insulator.yaml'), encoding='utf-8') as f:
-            self.insulator_rules = yaml.safe_load(f)
+        self.modules = None
+        self.surface = None
+        self.usual = None               # 光伏：最近一趟扫描里正常的组件多少度、看起来什么样，抵近看的时候拿来比
+        self.insulator_rules = self.rules('insulator')
+
+    def rules(self, name):
+        with open(os.path.join(self.share, 'config', name + '.yaml'), encoding='utf-8') as f:
+            return yaml.safe_load(f)
 
     def model(self, name):
         return os.path.join(self.share, 'models', name)
 
-    def inspect(self, frames, items, tasks):
-        """返回 ([Finding], 算了多久 ms)"""
+    def inspect(self, frames, items, tasks, state=()):
+        """返回 ([Finding], 算了多久 ms)。state 看叶片时才要：机头朝向、停机角度，叶片的位置量准以后再加四个数"""
         start = time.perf_counter()
         out = []
         for task in tasks:
             if task == 'person':
                 out.append(self.person(frames))
+                continue
+            if task == 'module':
+                out += self.close_modules(frames, items)
+                continue
+            if task == 'rotor':
+                out.append(self.rotor(frames))
                 continue
             for item in items:
                 if task == 'insulator':
@@ -80,6 +96,11 @@ class Inspector:
                     out.append(self.cabinet(frames, item))
                 elif task == 'temperature':
                     out.append(self.temperature(frames, item))
+                elif task == 'blade':
+                    scan = self.start_scan('blade', [item], state, close=True)
+                    for f in frames:
+                        scan.add(f)
+                    out += self.finish_scan(scan)[0] if scan.looks else [Finding(item, 'blade', UNKNOWN, text='没有看清', confidence=0.0)]
                 else:
                     raise ValueError(f'不认识的检查项目 {task}')
         return out, 1000.0 * (time.perf_counter() - start)
@@ -181,6 +202,77 @@ class Inspector:
         if wrong:
             text += '；和运行方式不一样：' + '，'.join(wrong)
         return Finding(item, 'cabinet', SERIOUS if wrong else NORMAL, float(len(wrong)), unit='处', text=text, confidence=sure, picture=picture)
+
+    # ---------- 边飞边看 ----------
+    def start_scan(self, task, items, state=(), close=False):
+        """返回一个能 add(frame) 的东西，看完交给 finish_scan。close 是抵近看叶片，判据松一点"""
+        if task == 'module':
+            if self.modules is None:
+                self.modules = solar.ModuleNet(self.model('solar.onnx'))
+            return solar.SolarScan(self.site, self.rules('solar'), self.modules, items)
+        if task != 'blade':
+            raise ValueError(f'{task} 不能边飞边看')
+        if len(items) != 1 or len(state) < 2:
+            raise ValueError('一次看一片叶片，还要告诉我机头朝向和停机角度')
+        if self.surface is None:
+            self.surface = blade.BladeNet(self.model('blade.onnx'))
+        rules = self.rules('blade')
+        if close:
+            rules['looks'] = rules['close_looks']
+        offsets = {items[0]: state[2:6]} if len(state) >= 6 else None
+        return blade.BladeScan(self.site, self.site.rotor(state[0], state[1], offsets), items[0], self.surface, rules)
+
+    def finish_scan(self, scan):
+        """返回 ([有问题的 Finding], [看清楚了哪些])"""
+        if isinstance(scan, blade.BladeScan):
+            return [self.blade_finding(scan, f) for f in scan.finish()], [f'{a:.2f} {b:.2f}' for a, b in scan.covered()]
+        found, seen = scan.finish()
+        if seen:
+            self.usual = (scan.base, scan.usual)
+        return [self.module_finding(scan, f) for f in found], seen
+
+    # ---------- 光伏组件 ----------
+    def module_finding(self, scan, f):
+        module = self.site.modules.get(f['item'])
+        center = module.center if module else np.mean([m.center for m in self.site.string_modules(f['item'])], 0)
+        return Finding(f['item'], 'module', f['level'], f['hot'], scan.base, '度', f['text'], f['confidence'], tuple(center), scan.picture(f['item']),
+                       f['kind'], (f['rise'], *f['parts']))
+
+    def close_modules(self, frames, items):
+        """抵近看点名的几块。正常的组件多少度，用刚才那一趟扫描的"""
+        scan = self.start_scan('module', sorted({self.site.modules[i].table for i in items}))
+        scan.few = 1
+        for f in frames:
+            scan.add(f)
+        base, usual = self.usual or (None, None)
+        found, seen = scan.finish(1, base, usual, strings=False)
+        found = {f['item']: f for f in found}
+        out = []
+        for i in items:
+            if i in found:
+                out.append(self.module_finding(scan, found[i]))
+            elif i in seen:
+                hot = float(np.median(np.array(scan.seen[i]), 0)[1])
+                out.append(Finding(i, 'module', NORMAL, hot, scan.base, '度', f'最热 {hot:.0f} 度，没有看到问题', position=tuple(self.site.modules[i].center), picture=scan.picture(i)))
+            else:
+                out.append(Finding(i, 'module', UNKNOWN, unit='度', text='没有拍到整块', confidence=0.0))
+        return out
+
+    # ---------- 风机 ----------
+    def rotor(self, frames):
+        """叶片停在哪里：value 是第一片叶片的角度，detail 是机头朝向、停机角度 rad 和有多像"""
+        tries = [blade.find_rotor(self.site, f) for f in frames]
+        rotor, sure = max(tries, key=lambda k: k[1])
+        frame = frames[int(np.argmax([k[1] for k in tries]))]
+        angle, yaw = math.degrees(rotor.azimuth) % 360.0, math.degrees(rotor.yaw) % 360.0
+        return Finding('rotor', 'rotor', NORMAL if sure > 0.9 else UNKNOWN, angle, unit='度', confidence=sure, position=tuple(rotor.hub), detail=(rotor.yaw, rotor.azimuth, sure),
+                       text=f'机头朝 {yaw:.1f} 度，叶片 {self.site.blades[0]} 停在 {angle:.1f} 度' if sure > 0.9 else '没有认出来叶片停在哪里',
+                       picture=blade.draw_rotor(self.site, frame, rotor))
+
+    def blade_finding(self, scan, f):
+        crack = f['kind'] == 'crack'
+        return Finding(f'{f["blade"]}-{f["r"]:.1f}', 'blade', f['level'], 100.0 * f['length'] if crack else f['area'], unit='cm' if crack else 'cm2', text=f['text'],
+                       confidence=f['confidence'], position=tuple(f['position']), picture=scan.picture(f), kind=f['kind'], detail=blade.pack(f))
 
     # ---------- 人员 ----------
     def person(self, frames):

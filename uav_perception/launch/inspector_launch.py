@@ -6,6 +6,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 # 获取功能包下share目录路径
 from ament_index_python.packages import get_package_share_directory
+from uav_sites import load_site
 
 """
     机载识别, 每架一个节点
@@ -16,7 +17,8 @@ def nodes(context):
     get = lambda key: LaunchConfiguration(key).perform(context)
     name = get("site")
     site = name if os.path.sep in name else os.path.join(get_package_share_directory("uav_sites"), "config", name + ".yaml")
-    config = os.path.join(get_package_share_directory("uav_perception"), "config", get("model") + ".yaml")
+    gimbal = load_site(site).camera["gimbal"]       # 有云台时相机装的位置不一样
+    config = os.path.join(get_package_share_directory("uav_perception"), "config", get("model") + ("_gimbal.yaml" if gimbal else ".yaml"))
     first = int(get("first"))
     return [Node(
         package="uav_perception",
