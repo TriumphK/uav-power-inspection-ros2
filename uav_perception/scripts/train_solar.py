@@ -18,6 +18,7 @@ from uav_perception.solar import KINDS, PATCH, ModuleNet, measure
     ---原来 12 类并成 5 类。“整块没有发电”单看一块和正常的一样，要和旁边的比，所以并到正常里
     ---另外掺一些画出来的，像仿真里那样没有模糊、温度一级一级的
     ---五分之一留着考试，训练时不用；同时考一考只用规则能到多少
+    ---不用显卡，四核电脑大约四十分钟
 """
 
 GROUPS = {'No-Anomaly': 'normal', 'Offline-Module': 'normal', 'Cell': 'hot', 'Cell-Multi': 'hot', 'Hot-Spot': 'hot', 'Hot-Spot-Multi': 'hot',
@@ -142,10 +143,10 @@ def main():
     parser = argparse.ArgumentParser(description='用真的红外图训练判断组件问题的小网络')
     parser.add_argument('data', help='解开以后的 InfraredSolarModules 文件夹，里面有 module_metadata.json 和 images')
     parser.add_argument('--output', default='solar.onnx')
-    parser.add_argument('--epochs', type=int, default=60)
+    parser.add_argument('--epochs', type=int, default=150)
     parser.add_argument('--batch', type=int, default=128)
     parser.add_argument('--painted', type=float, default=0.2, help='掺多少画出来的')
-    parser.add_argument('--seed', type=int, default=1)
+    parser.add_argument('--seed', type=int, default=3)
     args = parser.parse_args()
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
