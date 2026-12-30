@@ -9,4 +9,6 @@ ros2 launch uav_inspection line_inspection_launch.py uavs:=3 folder:=/tmp/report
 ros2 run uav_inspection score_report.py /tmp/report/report.json /tmp/world/truth.yaml $(ros2 pkg prefix --share uav_sites)/config/line_220kv.yaml
 ```
 
-没有漏报、误报、没看成的，返回 0，可以放进自动测试。
+四种场景都能打分，按站点配置的 `type` 来：线路、小室一项一项地对；光伏对有问题的组件、类型和温度；风机对停机角度，每处缺陷的类型、在哪一面、离叶根多远、多大、等级。
+
+没有漏报、误报、没看成的，类型也都对，返回 0，可以放进自动测试。

@@ -27,16 +27,6 @@ class LineMission(Mission):
         self.scout_away = threading.Event()
 
     # ---------- 编队 ----------
-    def order(self, what, call, timeout=120.0):
-        """给编队下命令，等排好、停住"""
-        ok, why = call()
-        if not ok:
-            raise RuntimeError(f'{what}：{why}')
-        self.client.sleep(1.0)
-        if not self.client.wait(self.client.formed, timeout, 1800.0):
-            r = self.client.reference
-            raise RuntimeError(f'{what}：编队一直没有排好，最大误差 {r.worst_error:.1f} m' if r else f'{what}：没有编队管理的消息')
-
     def viewers(self, center, yaw, seen):
         """每个位置上是哪一架：离那个位置最近的"""
         out = {}
@@ -54,10 +44,6 @@ class LineMission(Mission):
                 for s in strings:
                     self.first.setdefault(s, {})
         return out
-
-    def at(self, uav):
-        p = self.client.states[uav].position
-        return p.x, p.y, p.z
 
     # ---------- 流程 ----------
     def run(self):
@@ -81,11 +67,7 @@ class LineMission(Mission):
         for center, yaw, seen in site.inspection_stops(len(self.uavs)):
             self.order('往前走', lambda c=center: client.move([waypoint(*c)], self.speed))
             tower = next(iter(seen.values()))[0].split('-')[0]
-            threads = [threading.Thread(target=self.look_at, args=(u, tower, strings)) for u, strings in self.viewers(center, yaw, seen).items()]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
+            self.together([(self.look_at, u, tower, strings) for u, strings in self.viewers(center, yaw, seen).items()])
             if all(s.id in self.first for s in site.strings if s.tower == tower):
                 self.judge_tower(tower)
 
@@ -151,21 +133,10 @@ class LineMission(Mission):
             todo = [(s, doubt) for s, doubt in todo if doubt]
             if not todo:
                 break
-            points = []
-            for s, _ in todo:
-                p, yaw = self.site.view_of(s.id, self.site.closeup)
-                points.append(waypoint(*p, yaw, 9.0))       # 停 9 s，够拍两张、算完
-            flight = self.client.fly_path(uav, points, rejoin=True)
-            seen = 0
-            while not flight.done:
-                ready = self.client.wait(lambda: flight.done or (flight.holding and flight.reached > seen), 120.0, 1800.0)
-                if not ready:
-                    flight.cancel()
-                    break
-                if flight.done:
-                    break
-                seen = flight.reached
-                s, doubt = todo[seen - 1]
+            stops = [self.site.view_of(s.id, self.site.closeup) for s, _ in todo]
+
+            def act(i):
+                s, doubt = todo[i]
                 for r in self.look(uav, s.tower, [s.id], doubt, close=True):
                     if r.level == UNKNOWN:
                         continue
@@ -174,6 +145,7 @@ class LineMission(Mission):
                         heats.append((s, r))
                     else:
                         self.confirm(s, r)
+            self.tour(uav, stops, act, rejoin=True)
         for s, r in heats:          # 第一遍没有看到的，先补上，再一起比
             before = self.first[s.id].get('temperature')
             if before is None or before.level == UNKNOWN:

@@ -2,11 +2,14 @@
 import argparse
 import json
 import math
+import os
 import sys
 
 import yaml
+from ament_index_python.packages import get_package_share_directory
 
-from uav_perception.thermal import NORMAL, UNKNOWN
+from uav_perception import blade
+from uav_perception.thermal import LEVEL_TITLES, NORMAL, UNKNOWN
 from uav_sites import load_site
 from uav_sites.panels import PANELS, differences
 
@@ -40,17 +43,9 @@ def expected(truth, site):
     return out
 
 
-def main():
-    parser = argparse.ArgumentParser(description='仿真里给巡检报告打分')
-    parser.add_argument('report')
-    parser.add_argument('truth')
-    parser.add_argument('site')
-    args = parser.parse_args()
-    with open(args.report, encoding='utf-8') as f:
-        report = json.load(f)
-    with open(args.truth, encoding='utf-8') as f:
-        truth = yaml.safe_load(f)
-    want = expected(truth, load_site(args.site))
+def score_items(report, truth, site):
+    """线路、小室：每台设备、每个项目都该有一条结论"""
+    want = expected(truth, site)
     got = {(r['item'] or r['area'], r['task']): r for r in report['results']}
     found = missed = wrong = right = unseen = avoided = 0
     heat, notes = [], []
@@ -81,9 +76,106 @@ def main():
     print(f'{report["site"]}：{len(want)} 项，有问题的 {found + missed} 处报出 {found} 处，漏 {missed} 处，误报 {wrong} 处，正常的 {right} 项，没看成 {unseen} 项，旁边有人没过去 {avoided} 项；用时 {report["seconds"]:.0f} s')
     if heat:
         print(f'测温误差：平均 {sum(heat) / len(heat):.2f} 度，最大 {max(heat):.2f} 度')
+    return notes, missed + wrong + unseen
+
+
+def score_modules(report, truth, site):
+    """光伏：有问题的组件、组串一处一处地对，别的组件都不该报"""
+    same = {'dirt': 'cover', 'weeds': 'cover'}         # 鸟粪、草在报告里都写成有遮挡或者脏了
+    got = {r['item']: r for r in report['results'] if r['task'] == 'module' and r['level'] not in (NORMAL, UNKNOWN)}
+    unseen = report.get('unseen', [])
+    notes, heat = [], []
+    found = named = 0
+    for item, fault in truth['faults'].items():
+        r = got.pop(item, None)
+        if r is None:
+            notes.append(f'漏报 {item}：实际 {fault["kind"]}')
+            continue
+        found += 1
+        kind = same.get(fault['kind'], fault['kind'])
+        if r['kind'] == kind:
+            named += 1
+        else:
+            notes.append(f'类型不对 {item}：报告“{r["text"]}”，实际 {fault["kind"]}')
+        rise = fault.get('rise') or max(c[2] for c in fault['cells'])
+        heat.append(abs(r['value'] - truth['module'] - rise))
+    notes += [f'误报 {item}：报告“{r["text"]}”' for item, r in got.items()]
+    whole = sum(site.columns if item not in site.modules else 1 for item in truth['faults'])
+    print(f'{report["site"]}：{len(site.modules)} 块组件，看清 {len(site.modules) - len(unseen)} 块；有问题的 {len(truth["faults"])} 处报出 {found} 处，类型对的 {named} 处，漏 {len(truth["faults"]) - found} 处，'
+          f'误报 {len(got)} 处，正常的 {len(site.modules) - whole - len(got)} 块；用时 {report["seconds"]:.0f} s')
+    if heat:
+        print(f'测温误差：平均 {sum(heat) / len(heat):.2f} 度，最大 {max(heat):.2f} 度')
+    return notes, len(truth['faults']) - named + len(got) + len(unseen)
+
+
+def score_blades(report, truth, site):
+    """风机：停机角度准不准，每处缺陷在不在、类型、位置、大小、等级"""
+    with open(os.path.join(get_package_share_directory('uav_perception'), 'config', 'blade.yaml'), encoding='utf-8') as f:
+        rules = yaml.safe_load(f)
+    notes = []
+    look = next((r for r in report['results'] if r['task'] == 'rotor' and r['detail']), None)
+    if look:
+        real, seen = [site.rotor(*angles) for angles in ((math.radians(truth['yaw']), math.radians(truth['azimuth'])), look['detail'][:2])]
+        off = max(math.dist(real.at(b, site.radius), seen.at(b, site.radius)) for b in site.blades)
+        fixed = site.rotor(seen.yaw, seen.azimuth, {r['area']: r['detail'] for r in report['results'] if r['task'] == 'blade' and not r['item'] and len(r['detail']) == 4})
+        if fixed.offsets:
+            worst = max(math.dist(real.at(b, r)[:3], fixed.at(b, r)[:3]) for b in fixed.offsets for r in (site.root, 0.5 * site.radius, site.radius))
+            print(f'沿着叶片看过以后，{len(fixed.offsets)} 片叶片的位置最多差 {worst:.2f} m')
+        print(f'停机角度：机头差 {math.degrees(math.remainder(seen.yaw - real.yaw, 2 * math.pi)):+.1f} 度，叶片差 {math.degrees(math.remainder(seen.azimuth - real.azimuth, 2 * math.pi)):+.1f} 度，叶尖最多差 {off:.2f} m')
+    got = [r for r in report['results'] if r['task'] == 'blade' and r['item'] and r['level'] not in (NORMAL, UNKNOWN)]
+
+    def face(r):
+        return list(blade.PLACES)[int(r['detail'][0])]
+    total = found = named = placed = graded = 0
+    away, size, length = [], [], []
+    for name, faults in truth['blades'].items():
+        for d in faults:
+            total += 1
+            near = [r for r in got if r['area'] == name and abs(r['detail'][1] - d['r']) < 0.4 + 0.5 * d['length']]
+            title = f'叶片 {name} {d["r"]} m 处的{blade.TITLES[d["kind"]]}'
+            if not near:
+                notes.append(f'漏报 {title}')
+                continue
+            r = min(near, key=lambda k: (k['kind'] != d['kind'], face(k) != d['at'], abs(k['detail'][1] - d['r'])))
+            got.remove(r)
+            found += 1
+            place = face(r)
+            across = abs(math.sin(math.radians(d.get('angle', 0.0)))) > 0.7
+            level = blade.grade(d['kind'], 100.0 * d['length'], d['area'], across, d['at'], rules)
+            named += r['kind'] == d['kind']
+            placed += place == d['at']
+            graded += r['level'] == level
+            away.append(abs(r['detail'][1] - d['r']))
+            if d['kind'] == 'crack':
+                length.append(100.0 * abs(r['detail'][3] - d['length']))
+            else:
+                size.append(abs(r['detail'][5] / d['area'] - 1.0))
+            if r['kind'] != d['kind'] or place != d['at'] or r['level'] != level:
+                notes.append(f'不全对 {title}：报告“{r["text"]}”，{LEVEL_TITLES[r["level"]]}；实际在{blade.PLACES[d["at"]]}，长 {100.0 * d["length"]:.0f} cm，{d["area"]:.0f} cm2，{LEVEL_TITLES[level]}')
+    notes += [f'误报 {r["item"]}：报告“{r["text"]}”' for r in got]
+    unseen = [r for r in report['results'] if r['task'] == 'blade' and r['level'] == UNKNOWN]
+    notes += [f'叶片 {r["area"]} {r["text"]}' for r in unseen]
+    print(f'{report["site"]}：缺陷 {total} 处报出 {found} 处，漏 {total - found} 处，误报 {len(got)} 处；类型对的 {named} 处，在哪一面对的 {placed} 处，等级对的 {graded} 处；用时 {report["seconds"]:.0f} s')
+    if away:
+        print(f'离叶根的距离：平均差 {sum(away) / len(away):.2f} m' + (f'；面积平均差 {100.0 * sum(size) / len(size):.0f}%' if size else '') + (f'；裂纹长度平均差 {sum(length) / len(length):.0f} cm' if length else ''))
+    return notes, total - named + len(got) + len(unseen)
+
+
+def main():
+    parser = argparse.ArgumentParser(description='仿真里给巡检报告打分')
+    parser.add_argument('report')
+    parser.add_argument('truth')
+    parser.add_argument('site')
+    args = parser.parse_args()
+    with open(args.report, encoding='utf-8') as f:
+        report = json.load(f)
+    with open(args.truth, encoding='utf-8') as f:
+        truth = yaml.safe_load(f)
+    site = load_site(args.site)
+    notes, bad = {'solar': score_modules, 'turbine': score_blades}.get(site.kind, score_items)(report, truth, site)
     for n in notes:
         print('  ' + n)
-    return 0 if missed == 0 and wrong == 0 and unseen == 0 else 1
+    return 0 if bad == 0 else 1
 
 
 if __name__ == '__main__':
