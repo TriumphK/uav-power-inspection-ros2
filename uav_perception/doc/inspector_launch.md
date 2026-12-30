@@ -11,5 +11,5 @@ ros2 launch uav_perception inspector_launch.py uavs:=3
 | `model` | `x500` | 相机装在哪里，读 `config/` 里同名的 yaml；站点要云台时读 `x500_gimbal.yaml` |
 | `site` | `line_220kv` | 站点，设备在哪里从里面读 |
 | `folder` | `~/uav_inspection` | 图片存在机载电脑的哪里 |
-| `shots` | `2` | 每次看几张 |
+| `shots` | `2` | 每次停下来看几张。抵近看叶片最少三张 |
 | `save_normal` | `false` | `true`：正常的也留图 |

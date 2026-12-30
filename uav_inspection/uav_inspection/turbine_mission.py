@@ -242,13 +242,22 @@ class TurbineMission(Mission):
         self.tour(uav, [(p, yaw) for _, (p, yaw, _, _) in places], act)
 
     # ---------- 收尾 ----------
+    def write(self, result, found):
+        """把定下来的类型、大小写进结论里"""
+        found = blade.finish_words(found, self.rules)
+        result.kind, result.level, result.text = found['kind'], found['level'], found['text']
+        result.detail = [float(v) for v in blade.pack(found)]
+        result.value, result.unit = (100.0 * found['length'], 'cm') if found['kind'] == 'crack' else (found['area'], 'cm2')
+        return found
+
     def wrap_up(self):
         for spot in sorted(self.spots, key=lambda s: (s.found[0]['blade'], s.found[0]['r'])):
+            kind = blade.vote(spot.found, spot.close[1] if spot.close else None)
             far = blade.combine(spot.found, self.rules)
             best = max(zip(spot.results, spot.found), key=lambda k: (-k[1]['slant'], k[1]['area']))[0]
             if spot.close is None:          # 没有抵近看
                 result = best
-                result.level, result.text = far['level'], far['text']
+                self.write(result, dict(far, kind=kind))
                 p = self.better(far['blade'], far['view']).place(far['blade'], far['local'])
                 result.position.x, result.position.y, result.position.z = [float(v) for v in p]
             elif spot.close[0] is None:     # 抵近看没有找到：远处看错了
@@ -257,9 +266,8 @@ class TurbineMission(Mission):
             else:
                 result, close = spot.close
                 if far['length'] > 1.5 and close['kind'] == far['kind']:        # 抵近一张图装不下，大小用远处量的
-                    close = blade.finish_words(dict(close, **{k: far[k] for k in ('r', 'length', 'width', 'area', 'across')}), self.rules)
-                    result.detail, result.value = [float(v) for v in blade.pack(close)], 100.0 * far['length'] if far['kind'] == 'crack' else far['area']
-                result.level, result.text = close['level'], close['text']
+                    close = dict(close, **{k: far[k] for k in ('r', 'length', 'width', 'area', 'across')})
+                close = self.write(result, dict(close, kind=kind))
                 if close['kind'] != far['kind'] or close['level'] != far['level']:
                     result.text += f'（远处看是：{far["text"]}）'
             same = sum(r.item.split('_')[0] == result.item for r in self.results)       # 两面的同一个高度各有一处，编号加上 _2

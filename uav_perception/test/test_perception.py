@@ -336,6 +336,9 @@ def test_blade_rules():
     both = blade.combine([one, dict(one, view=315.0, area=280.0, width=0.07)], rules)
     assert both['area'] == pytest.approx(580.0) and both['level'] == thermal.CRITICAL and '前缘' in both['text']
     assert blade.combine([one, dict(one, view=135.0, area=20.0)], rules)['area'] == pytest.approx(300.0)
+    # 哪一种由所有的图投票：远处两趟都看得很清楚，抵近一次看岔了不算；远处本来就含糊的，听抵近的
+    assert blade.vote([one, one], dict(one, kind='oil', confidence=0.6, count=3)) == 'erosion' == blade.vote([one])
+    assert blade.vote([dict(one, confidence=0.55)], dict(one, kind='burn', confidence=0.95, count=3)) == 'burn'
 
     class Message:
         pass
