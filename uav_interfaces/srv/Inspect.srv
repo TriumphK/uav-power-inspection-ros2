@@ -6,6 +6,7 @@ string[] tasks      # temperature 测温，cabinet 机柜状态，person 人员�
 bool close          # 是抵近看
 float32 pitch       # 云台往下转多少 rad，0 是平着看。没有云台的不用管
 float32[] state     # 看叶片时要：机头朝向、停机角度 rad（rotor 看出来的），量准以后再加四个数，见 uav_sites 的 blade_offset。看烟时写风往哪边吹 rad，不知道就空着
+                    # 看馈线的一档，两头的杆子歪了时：两头的杆梢各偏了多少 m，往东、往北、往上，六个数
 ---
 bool success
 string message

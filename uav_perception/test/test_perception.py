@@ -1,5 +1,6 @@
 import math
 import os
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -606,6 +607,42 @@ def test_span_rules():
     parts[4] = np.array([0.0, 0.02, 0.03, 0.95, 0.9, 0.02])
     found = scan.judge_span(span, parts, set())
     assert [k['kind'] for k in found] == ['tree'] and found[0]['at'] == pytest.approx(scan.places[span.id][4][1])
+    box = np.array([0.0, 0.02, 0.03, 0.95, 0.02, 0.9])              # K6 上有柱上开关：紧挨着它的一小段看到的是开关箱
+    for name, kinds in (('K6-K7', []), ('K7-K8', ['sheet'])):
+        parts = {i: np.array(good) for i in range(len(scan.places[name]))}
+        parts[0] = box
+        assert [k['kind'] for k in scan.judge_span(s.spans[name], parts, set())] == kinds
+    parts = {i: np.array(good) for i in range(len(scan.places['K6-K7']))}
+    parts[0] = parts[1] = box
+    assert [k['kind'] for k in scan.judge_span(s.spans['K6-K7'], parts, set())] == ['sheet']
+    unsure = [0.15, 0.05, 0.2, 0.6, 0.02, 0.02]                     # 三根线在不在都说不准：不报断线，也不算看清
+    scan.wires = {span.id: {i: [np.array(unsure if i in (3, 4) else good)] * 2 for i in range(n)}}
+    found, seen = scan.finish()
+    assert not found and span.id not in seen
+    scan.wires[span.id][4] = [np.array(good)] * 2
+    assert span.id in scan.finish()[1]
+
+
+def test_span_beside_leaning_pole():
+    """一头的杆子歪得厉害：导线大半偏出去了，这一档不算看清；抵近看时，导线在哪里跟着杆梢挪"""
+    s = site('feeder_10kv')
+    good = np.array([0.0, 0.02, 0.03, 0.95, 0.02, 0.02])
+    span = s.spans['K7-K8']
+    left = np.array([-math.sin(s.heading(span.id)), math.cos(s.heading(span.id)), 0.0])
+    for push, clear in ((1.0, True), (9.0, False)):
+        scan = feeder.FeederScan(s, None, None, rules_of('feeder'), ['K7', 'K8'])
+        scan.wires = {span.id: {i: [good, good] for i in range(len(scan.places[span.id]))}}
+        top = push * left + [0.0, 0.0, 9.0]
+        lean = {'kind': 'lean', 'level': thermal.CRITICAL, 'top': tuple(top), 'text': '', 'chance': 0.9}
+        scan.looks = {n: SimpleNamespace(eyes=[0] * 5, solve=lambda _: dict(lean)) for n in ('K7', 'K8')}
+        assert (span.id in scan.finish()[1]) == clear
+    scan = feeder.FeederScan(s, None, None, rules_of('feeder'), [span.id])
+    before, yaw = [np.array(c) for c, _ in scan.places[span.id]], scan.heading[span.id]
+    scan.shift(span.id, [0.0, 0.0, 0.0, *(4.0 * left + [0.0, 0.0, -1.0])])
+    after = [np.array(c) for c, _ in scan.places[span.id]]
+    for (_, at), a, b in zip(scan.places[span.id], before, after):         # 导线挂得比杆梢低一点，偏得也少一点
+        assert b - a == pytest.approx((4.0 * left + [0.0, 0.0, -1.0]) * at / span.length, abs=0.25)
+    assert scan.heading[span.id] - yaw == pytest.approx(math.atan2(4.0, span.length), abs=0.01)
 
 
 def test_feeder_models():

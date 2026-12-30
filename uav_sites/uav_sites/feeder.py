@@ -102,10 +102,10 @@ class FeederSite:
         sag = self.sag if sag is None else sag
         return [[a[k] + (b[k] - a[k]) * i / n - (4.0 * sag * i / n * (1.0 - i / n) if k == 2 else 0.0) for k in range(3)] for i in range(n + 1)]
 
-    def places(self, span, step=5.0):
-        """一档分成几小段看，每一小段的中间在哪里：[(两边那两根导线的中间, 离 a 多远)]"""
+    def places(self, span, step=5.0, wires=None):
+        """一档分成几小段看，每一小段的中间在哪里：[(两边那两根导线的中间, 离 a 多远)]。wires 是三根导线两头挂在哪里，杆子歪了时才要写"""
         s = self.spans[span]
-        left, _, right = self.wires(span)
+        left, _, right = wires or self.wires(span)
         a, b = [[0.5 * (left[i][k] + right[i][k]) for k in range(3)] for i in (0, 1)]
         n = max(1, round(s.length / step))
         out = []

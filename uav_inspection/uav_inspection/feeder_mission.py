@@ -118,6 +118,17 @@ class FeederMission(Mission):
         """一档里有问题的地方离电源那一头多远"""
         return feeder.unpack(r)['at'] if r is not None and r.kind in ('tree', 'sheet', 'wires') else None
 
+    def tops(self, item):
+        """一档两头的杆梢各偏了多少 m（往东、往北、往上）：杆子歪了，导线跟着偏，抵近时照着去找。都没有歪就是空的"""
+        if item in self.site.poles:
+            return []
+        out = []
+        for n in (self.site.spans[item].a, self.site.spans[item].b):
+            r = self.first.get((n, 'lean'))
+            x, y, z = feeder.unpack(r)['top'] if r is not None else (0.0, 0.0, self.site.height)
+            out += [x, y, z - self.site.height]
+        return out if any(out) else []
+
     def stands(self, item, at, side):
         return [self.site.view_of(item, turn, at) for turn in (VIEWS if item in self.site.poles else ALONG)[side]]
 
@@ -135,7 +146,7 @@ class FeederMission(Mission):
 
         def act(i):
             item, _ = jobs[whose[i]]
-            seen[whose[i]] += self.look(uav, self.site.line_of(item), [item], ['feeder'], close=True, pitch=stops[i][2])
+            seen[whose[i]] += self.look(uav, self.site.line_of(item), [item], ['feeder'], close=True, pitch=stops[i][2], state=self.tops(item))
         self.tour(uav, [(p, yaw) for p, yaw, _ in stops], act)
         done = set()
         for k, (item, r) in enumerate(jobs):

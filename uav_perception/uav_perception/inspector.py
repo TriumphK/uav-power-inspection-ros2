@@ -62,6 +62,7 @@ class Inspector:
         self.ambient = ambient          # 环境温度，不知道就从红外图里估
         self.reader = None
         self.people = None
+        self.crowds = []                # 最近几张图上的人 [(图, [框])]
         self.strings = None
         self.modules = None
         self.surface = None
@@ -95,7 +96,7 @@ class Inspector:
                 out.append(self.rotor(frames))
                 continue
             if task == 'feeder':
-                out += [f for i in items for f in self.close_feeder(frames, i)]
+                out += [f for i in items for f in self.close_feeder(frames, i, state)]
                 continue
             if task == 'switch':
                 out += self.switch(frames, items)
@@ -312,11 +313,9 @@ class Inspector:
 
     def folk(self, frame):
         """图上的人，框换算到热像仪上。站在舱前面的人是热的，不能算成舱热"""
-        if self.people is None:
-            self.people = person.PersonDetector(self.model('yolox_nano.onnx'))
         a, b = frame.camera, frame.thermal_camera
         k = b.fx / a.fx
-        return [((x0 - a.cx) * k + b.cx - 3, (y0 - a.cy) * k + b.cy - 3, (x1 - a.cx) * k + b.cx + 3, (y1 - a.cy) * k + b.cy + 3) for x0, y0, x1, y1, _ in self.people.find(frame.color)]
+        return [((x0 - a.cx) * k + b.cx - 3, (y0 - a.cy) * k + b.cy - 3, (x1 - a.cx) * k + b.cx + 3, (y1 - a.cy) * k + b.cy + 3) for x0, y0, x1, y1, _ in self.crowd(frame.color)]
 
     def cabin_heat(self, frames, unit, _=()):
         """一个舱朝着相机的几块地方各多少度。热不热要和别的舱比，由巡检任务判断"""
@@ -476,9 +475,11 @@ class Inspector:
         value, unit = {'wires': (f.get('count', 0.0), '根'), 'tree': (f.get('at', 0.0), 'm'), 'sheet': (f.get('at', 0.0), 'm')}.get(f['kind'], (f.get('lean', 0.0), '度'))
         return Finding(f['item'], 'feeder', f['level'], value, unit=unit, text=f['text'], confidence=f['chance'], position=tuple(f['position']), picture=scan.picture(f), kind=f['kind'], detail=feeder.pack(f))
 
-    def close_feeder(self, frames, item):
-        """抵近看一基杆或者一档。看到了、没有问题的也要有一条，说明看过了"""
+    def close_feeder(self, frames, item, state=()):
+        """抵近看一基杆或者一档。看到了、没有问题的也要有一条，说明看过了。state 是这一档两头的杆梢各偏了多少，六个数，没有歪就空着"""
         scan = self.start_scan('feeder', [item])
+        if item in self.site.spans and len(state) >= 6:
+            scan.shift(item, state)
         for f in frames:
             scan.add(f)
         found = scan.close(item)
@@ -487,14 +488,22 @@ class Inspector:
         return [self.feeder_finding(scan, f) for f in found]
 
     # ---------- 人员 ----------
+    def crowd(self, image):
+        """图上的人在哪里。测温、找人都要用，同一张图只找一次"""
+        if self.people is None:
+            self.people = person.PersonDetector(self.model('yolox_nano.onnx'), size=self.rules('storage')['people'] if self.site.kind == 'storage' else 416)
+        for known, boxes in self.crowds:
+            if known is image:
+                return boxes
+        self.crowds = [*self.crowds[-3:], (image, self.people.find(image))]
+        return self.crowds[-1][1]
+
     def person(self, frames):
         """看到几个人，每个人大概在哪里。position 是最近的那一个，detail 是每个人的 x、y"""
-        if self.people is None:
-            self.people = person.PersonDetector(self.model('yolox_nano.onnx'))
         best, picture = [], None
         for f in frames:
             found = []
-            for box in self.people.find(f.color):
+            for box in self.crowd(f.color):
                 x, y = person.locate(f.camera, box)
                 if f.celsius is not None and not self.warm(f, box, (x, y)):
                     continue        # 不热的不是真人

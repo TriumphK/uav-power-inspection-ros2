@@ -449,6 +449,11 @@ def test_feeder_missing():
     whole = {r.area: r for r in m.results if not r.item}
     assert whole['B'].level == UNKNOWN and 'B2-B3' in whole['B'].text and whole['A'].level == NORMAL
     assert any('K5' in line for line in m.summary)
+    lean = damage('K9', 'lean')             # 歪了的杆子两边的导线：告诉机载电脑杆梢偏了多少
+    lean.detail = [1.5, -2.0, m.site.height - 0.5, 14.0, 5.0, 0.0, 0.0, 0.0, 4.0]
+    m.first['K9', 'lean'] = lean
+    assert m.tops('K8-K9') == pytest.approx([0.0, 0.0, 0.0, 1.5, -2.0, -0.5]) and m.tops('K9-K10') == pytest.approx([1.5, -2.0, -0.5, 0.0, 0.0, 0.0])
+    assert m.tops('K1-K2') == [] and m.tops('K9') == []
 
 
 # ---------- 变电站 ----------
@@ -467,6 +472,9 @@ def yard():
                 if t == 'lamp':
                     lamp = result(area, m.site.meters[i].device, 'switch', NORMAL)
                     lamp.kind = m.answers.get((m.site.meters[i].device, 'lamp'), m.site.expected[m.site.meters[i].device])
+                    if isinstance(lamp.kind, list):
+                        lamp.kind = lamp.kind.pop(0)
+                    lamp.level = NORMAL if lamp.kind else UNKNOWN
                     out.append(lamp)
                     continue
                 queue_ = m.answers.get((i, t))
@@ -476,7 +484,7 @@ def yard():
                 if t == 'meter':
                     x.value, x.detail = {'sf6': 0.60, 'leak': 0.70, 'oil': 55.0, 'level': 5.9}[m.site.meters[i].kind], [0.0, 0.0]
                 if isinstance(value, tuple):
-                    x.level, x.value, x.detail = value[0], value[1], [float(v) for v in value[2]]
+                    x.level, x.value, x.detail, x.confidence = value[0], value[1], [float(v) for v in value[2]], 0.5
                 elif value is not None:
                     x.value = float(value)
                 out.append(x)
@@ -522,6 +530,26 @@ def test_yard_find_dial(yard):
     assert yard.flown[1][1][0].yaw == pytest.approx(stop.yaw + 0.05)
     yard.flown, yard.answers = [], {('131-sf6', 'meter'): (UNKNOWN, float('nan'), ())}          # 一直找不到：四周找一圈，然后算没看清
     assert yard.read(1, '131', stop)[0].level == UNKNOWN and 5 < len(yard.flown) <= 12
+
+
+def test_yard_sign_plate(yard):
+    """表读出来了、旁边的分合指示牌没看清：再看一次，表用第一次的"""
+    stop = next(s for s in yard.site.stops('131') if '131-sf6' in s.items)
+    yard.answers = {('131-sf6', 'meter'): [(NORMAL, 0.61, (0.04, 0.0)), (UNKNOWN, float('nan'), (0.0, 0.0)), (NORMAL, 0.44, (0.0, 0.0))], ('131', 'lamp'): ['', '', 'closed']}
+    meter, plate = yard.read(1, '131', stop)
+    assert meter.value == pytest.approx(0.61) and (plate.item, plate.level, plate.kind) == ('131', NORMAL, 'closed')
+    assert len(yard.flown) == 3 and yard.flown[1][1][0].yaw == pytest.approx(stop.yaw + 0.04)        # 先转正，再往旁边挪
+    yard.flown, yard.answers = [], {('131', 'lamp'): [''] * 20}             # 一直看不清：挪两次就算了
+    meter, plate = yard.read(1, '131', stop)
+    assert meter.level == NORMAL and plate.level == UNKNOWN and len(yard.flown) == 3
+
+
+def test_yard_two_unsure_looks(yard):
+    """刀闸两次都看得不大清楚：角度一样就算看清了，不一样还是没看成"""
+    yard.answers = {('1311-C', 'switch'): [(UNKNOWN, 14.0, (13.0, 15.0)), (UNKNOWN, 16.0, (16.0, 16.0))], ('1311-A', 'switch'): [(UNKNOWN, 1.0, (0.0, 2.0)), (UNKNOWN, 40.0, (39.0, 41.0))]}
+    found = visit(yard, '131')
+    assert found['1311-C', 'switch'].level == SERIOUS and found['1311-C', 'switch'].value == pytest.approx(15.0) and '两次都' in found['1311-C', 'switch'].text
+    assert found['1311-A', 'switch'].level == UNKNOWN
 
 
 # ---------- 储能站 ----------

@@ -26,6 +26,12 @@ TITLES = {'lean': '歪了', 'fallen': '倒了', 'broken': '断了', 'missing': '
 OUTAGE = ('fallen', 'broken', 'missing', 'wires', 'tree', 'sheet')      # 这些都要停电处理
 
 
+def spin(angle, toward):
+    """从竖直往 toward 倒 angle"""
+    c, s, x, y = math.cos(angle), math.sin(angle), math.cos(toward), math.sin(toward)
+    return np.array([[c * x * x + y * y, (c - 1.0) * x * y, s * x], [(c - 1.0) * x * y, c * y * y + x * x, s * y], [-s * x, -s * y, c]])
+
+
 # ---------- 拉正 ----------
 def flatten(image, camera, corners, width, height, finer=2):
     """把空间里一块平板拉成 width x height 的图。corners 依次是左上、右上、右下、左下。先放大一点再缩小，细线才不会断断续续"""
@@ -130,6 +136,68 @@ class WireNet:
         self.net.setInput(self.blob(patches))
         out = self.net.forward()
         return np.hstack([softmax(out[:, :WIRES + 1]), sigmoid(out[:, WIRES + 1:])])
+
+
+# ---------- 一根一根地数 ----------
+def squash(patch, slopes, rows=100):
+    """
+        顺着线的方向把小图压成一行：线是一根尖刺，草地、马路的花纹都平均掉了
+        ---slopes 是线从底下到顶上往右偏几个像素，一个方向压一行。返回 (几个方向, WIRE_SIDE)，比两边暗的是正的
+    """
+    gray = cv2.resize(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY), (WIRE_SIDE, rows), interpolation=cv2.INTER_AREA).astype(np.float32)
+    thin = np.zeros_like(gray)
+    thin[:, 5:-5] = 0.5 * (gray[:, 1:-9] + gray[:, 9:-1]) - gray[:, 5:-5]
+    thin = np.clip(cv2.blur(thin, (3, 1)), -40.0, 40.0)
+    out = np.empty((len(slopes), WIRE_SIDE), np.float32)
+    for k, s in enumerate(slopes):
+        straight = cv2.warpAffine(thin, np.float32([[1.0, -s / rows, s * 0.5 * (rows - 1) / rows], [0.0, 1.0, 0.0]]), (WIRE_SIDE, rows), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+        out[k] = cv2.reduce(straight, 0, cv2.REDUCE_AVG)[0]
+    return out
+
+
+def count_wires(patch, paths, reach=40, turn=21, step=3):
+    """
+        还剩几根线。三根该在小图上哪里是知道的（paths：每根在顶上、底下的左右位置，像素）；飞机的位姿差一点，三根就一起往旁边挪、一起转一点
+        ---一处一处地试，试到对得最齐，再看哪几根真的有。比两边暗的线、亮的线都算
+        ---返回 0 到 3；-1 是说不准：图上还有明显的线没有对上，多半是挪得太多了
+    """
+    top, low = np.asarray(paths, float).T
+    lean, middle = top - low, 0.5 * (top + low)
+    slopes = np.arange(math.floor((lean.min() - turn) / step), math.ceil((lean.max() + turn) / step) + 1) * step
+    rows = squash(patch, slopes)
+    noise = 1.4826 * float(np.median(np.abs(rows))) + 1e-3
+    away, best = np.arange(-reach, reach + 1), None
+    places = np.round(middle[:, None] + away).astype(int)
+    inside = (places >= 6) & (places < WIRE_SIDE - 6)
+    places = np.clip(places, 0, WIRE_SIDE - 1)
+    for sign in (1.0, -1.0):
+        clear = cv2.dilate(sign * rows, np.ones((1, 3), np.uint8)) / noise          # 差一个像素不要紧
+        for t in range(-turn, turn + 1, step):
+            k = np.clip(np.round((lean + t - slopes[0]) / step).astype(int), 0, len(slopes) - 1)
+            found = np.where(inside, clear[k[:, None], places], -9.0)
+            total = np.clip(found, -2.0, 12.0).sum(0) - 0.3 * ((away / 9.0) ** 2 + (t / 7.0) ** 2)
+            i = int(np.argmax(total))
+            if best is None or total[i] > best[0]:
+                best = (total[i], found[:, i], clear[max(0, min(k[0], k[2]) - 1):max(k[0], k[2]) + 2].max(0)[6:-6])
+    _, found, row = best
+    least = max(5.0, 0.4 * float(found.max()))
+    count, row = int((found >= least).sum()), row.copy()
+    lines = 0
+    while row.max() >= least:               # 图上一共有几根明显的线
+        i = int(np.argmax(row))
+        row[max(0, i - 8):i + 9] = 0.0
+        lines += 1
+    return -1 if lines > count else count
+
+
+def blend(chance, count):
+    """小网络说剩几根的把握，和一根一根数出来的合起来。对上了两根以上，位置就定了，听数出来的；只有一根、一根都没有，也可能是没有对上，各听一半"""
+    if count < 0:
+        return chance
+    sure = np.full(WIRES + 1, 0.01)
+    sure[count] = 1.0 - 0.01 * WIRES
+    k = 1.0 if count > 1 else 0.5
+    return np.concatenate([(1.0 - k) * chance[:WIRES + 1] + k * sure, chance[WIRES + 1:]])
 
 
 # ---------- 算位置 ----------
@@ -253,6 +321,7 @@ class FeederScan:
         self.site, self.pole_net, self.wire_net, self.rules = site, poles, wires, rules
         self.poles = [n for n in site.poles if not items or n in items]
         self.spans = [s for s in site.spans.values() if not items or s.id in items or (s.a in items and s.b in items)]
+        self.ends = {s.id: site.wires(s.id) for s in self.spans}            # 三根线两头挂在哪里
         self.places = {s.id: site.places(s.id) for s in self.spans}
         self.heading = {s.id: site.heading(s.id) for s in self.spans}
         self.near, self.far = 7.0, 23.0         # 杆子离多远（水平）才看得到整根
@@ -295,11 +364,30 @@ class FeederScan:
                     who.append((s.id, i, flat))
         if patches:
             for (span, i, flat), patch, chance in zip(who, patches, self.wire_net(patches)):
-                self.wires.setdefault(span, {}).setdefault(i, []).append(chance)
+                self.wires.setdefault(span, {}).setdefault(i, []).append(blend(chance, count_wires(patch, self.paths(camera, span, i))))
                 if (span, i) not in self.pictures or -flat > self.pictures[span, i][0]:
                     self.pictures[span, i] = (-flat, patch)
             count += len(patches)
         return count
+
+    def paths(self, camera, span, i):
+        """三根线在第 i 小段的小图上该在哪里：[(顶上的左右位置, 底下的左右位置)]，像素"""
+        center, at = self.places[span][i]
+        c, yaw, way = np.array(center), self.heading[span], 1.0
+        along = np.array([math.cos(yaw), math.sin(yaw), 0.0])
+        if along @ (c - camera.t) < 0.0:            # 和 wire_patch 一样，远处在上面
+            along, way = -along, -1.0
+        right, out = np.array([along[1], -along[0], 0.0]), []
+        for a, b in self.ends[span]:
+            a, b, row = np.array(a), np.array(b), []
+            for ahead in (0.5 * WIRE_LONG, -0.5 * WIRE_LONG):
+                t = (at + way * ahead) / self.site.spans[span].length
+                p = a + (b - a) * t - [0.0, 0.0, 4.0 * self.site.sag * t * (1.0 - t)]
+                ray = p - camera.t
+                p = camera.t + ray * (c[2] - camera.t[2]) / ray[2]          # 顺着视线落到小图那块板上
+                row.append(0.5 * WIRE_SIDE + float(right @ (p - c)) * WIRE_SIDE / WIRE_LONG - 0.5)
+            out.append(row)
+        return out
 
     # ---------- 合起来 ----------
     def finish(self, least=None):
@@ -321,16 +409,35 @@ class FeederScan:
                 out.append(dict(found, position=[p[0], p[1], 0.0]))
         for s in self.spans:
             parts = {i: np.mean(v, 0) for i, v in self.wires.get(s.id, {}).items() if len(v) >= least}
-            if len(parts) >= len(self.places[s.id]) - 1:        # 紧挨着杆子的一小段会被横担挡住，少一段不要紧
+            pulled, whole = self.pulled(s, leans), len(self.places[s.id]) - 1       # 紧挨着杆子的一小段会被横担挡住，少一段不要紧
+            found = self.judge_span(s, parts, down, pulled)
+            if len(parts) >= whole and sum(pulled[i] < self.rules['pulled'] for i in parts) >= min(self.rules['left'], whole) and (found or not self.doubtful(parts, pulled)):
                 seen.append(s.id)
-            out += self.judge_span(s, parts, down, self.pulled(s, leans))
+            out += found
         return out, seen
+
+    def doubtful(self, parts, pulled):
+        """有没有连着的两小段，三根线在不在都说不准"""
+        weak = [i for i, v in sorted(parts.items()) if v[WIRES] < self.rules['clear'] and pulled[i] < self.rules['pulled']]
+        return any(len(group) > 1 for group in runs(weak))
 
     def pulled(self, span, leans):
         """两头的杆子歪了，导线跟着往旁边偏：每一小段大约偏了几米"""
         a = self.heading[span.id]
         side = [abs(float(leans[n] @ (-math.sin(a), math.cos(a)))) if n in leans else 0.0 for n in (span.a, span.b)]
         return [side[0] * (1.0 - at / span.length) + side[1] * at / span.length for _, at in self.places[span.id]]
+
+    def shift(self, span, tops):
+        """抵近看一档：两头的杆梢各偏了多少（a 往东、往北、往上，b 往东、往北、往上，m），导线跟着挪到哪里，就到哪里去找"""
+        s, ends = self.site.spans[span], []
+        for k, name in enumerate((s.a, s.b)):
+            x, y, z = [float(v) for v in tops[3 * k:3 * k + 3]]
+            root, r = np.array(self.site.base(name)), spin(math.atan2(math.hypot(x, y), self.site.height + z), math.atan2(y, x))
+            ends.append([root + r @ (np.array(wire[k]) - root) for wire in self.ends[span]])
+        self.ends[span] = list(zip(*ends))
+        self.places[span] = self.site.places(span, wires=self.ends[span])
+        a, b = [0.5 * (ends[k][0] + ends[k][2]) for k in (0, 1)]
+        self.heading[span] = math.atan2(b[1] - a[1], b[0] - a[0])
 
     def close(self, item):
         """抵近看的结论：一定有一条，没有问题的 kind 空着；没有拍到就是空的"""
@@ -347,7 +454,7 @@ class FeederScan:
             return found
         sure = float(min(v[WIRES] for v in parts.values()))
         good = {'item': item, 'kind': '', 'level': NORMAL, 'at': at, 'position': self.site.middle(item), 'chance': sure, 'part': min(parts), 'text': '三根线都在，上面没有东西'}
-        return [good if sure >= self.rules['chance'] else dict(good, level=UNKNOWN, text='没有看清')]
+        return [good if sure >= self.rules['clear'] else dict(good, level=UNKNOWN, text='没有看清')]
 
     def judge_span(self, span, parts, down, pulled=None, need=None):
         """
@@ -359,9 +466,12 @@ class FeederScan:
         fallen = span.a in down or span.b in down
         out, places, limit = [], self.places[span.id], max(self.rules['chance'], self.rules['sure']) if fallen else self.rules['chance']
         blocked = set()
+        boxed = {i for i, n in ((0, span.a), (len(places) - 1, span.b)) if self.site.poles[n].switch}     # 柱上开关的箱子就在导线旁边，紧挨着它的一小段看起来像挂了东西
         for kind, k in (('tree', WIRES + 1), ('sheet', WIRES + 2)):
             hit = [i for i, v in sorted(parts.items()) if v[k] > limit]
             for group in runs(hit):
+                if kind == 'sheet' and boxed.issuperset(group):
+                    continue            # 旁边一段也看到了才算
                 best = max(group, key=lambda i: parts[i][k])
                 weight = sum(parts[i][k] for i in group)
                 at = sum(parts[i][k] * places[i][1] for i in group) / weight

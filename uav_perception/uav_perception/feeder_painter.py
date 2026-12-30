@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from uav_perception.camera import OPTICAL, Camera, pitch_rotation, yaw_rotation
-from uav_perception.feeder import GRID, POINTS, SIDE, STATES, WIRE_LONG, WIRES, pole_patch, shares, to_patch, wire_patch
+from uav_perception.feeder import GRID, POINTS, SIDE, STATES, WIRE_LONG, WIRES, pole_patch, shares, spin, to_patch, wire_patch
 
 """
     画训练用的图：台风以后的一小段 10 kV 线路，从无人机上斜着往下看
@@ -18,12 +18,6 @@ IGNORE = 255                # 说不清的，不算分
 WIDTH, HEIGHT, FOV = 480, 360, 0.873
 GRAIN = None                # 噪点只算一次，每张图随便截一块
 PLOT, DOTS = 84.0, 12.0     # 地面这张图多大 m，每米几个像素
-
-
-def spin(angle, toward):
-    """从竖直往 toward 倒 angle"""
-    c, s, x, y = math.cos(angle), math.sin(angle), math.cos(toward), math.sin(toward)
-    return np.array([[c * x * x + y * y, (c - 1.0) * x * y, s * x], [(c - 1.0) * x * y, c * y * y + x * x, s * y], [-s * x, -s * y, c]])
 
 
 class Stage:

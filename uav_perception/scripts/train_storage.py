@@ -42,7 +42,8 @@ class Smoke(nn.Module):
         y = self.near(x)
         y = y + self.mid(y)
         y = y + self.far(y)
-        y = y + self.whole(F.avg_pool2d(y, (CELLS[1], CELLS[0])))       # 整幅图多亮、有没有雾
+        whole = self.whole(F.avg_pool2d(y, (CELLS[1], CELLS[0])))       # 整幅图多亮、有没有雾
+        y = y + F.interpolate(whole, scale_factor=(float(CELLS[1]), float(CELLS[0])), mode='nearest')      # 铺满再加：新版 OpenCV 不认一格加到整幅图上
         return self.head(self.mix(torch.cat([x, y], 1)))
 
 
@@ -134,6 +135,21 @@ def exam_door(path, items):
     print(f'每扇 {1000.0 * spent / max(1, count):.2f} ms')
 
 
+def save(net, which, path):
+    """导出成 ONNX，再用 OpenCV 读回来算一遍，和 PyTorch 算的要一样。一开始先试一次，免得练完了才发现读不了"""
+    net.eval()
+    w, h = SMOKE if which == 'smoke' else DOOR
+    x = torch.randn(1, 3, h, w)
+    torch.onnx.export(net, x, path, input_names=['x'], output_names=['y'], dynamic_axes={k: {0: 'n'} for k in ('x', 'y')}, opset_version=12, dynamo=False)
+    reader = cv2.dnn.readNetFromONNX(path)
+    reader.setInput(x.numpy())
+    with torch.no_grad():
+        off = float(np.abs(reader.forward().reshape(-1) - net(x).numpy().reshape(-1)).max())
+    if off > 1e-2:
+        raise RuntimeError(f'OpenCV 算出来的和 PyTorch 差 {off:.3f}')
+    net.train()
+
+
 def main():
     parser = argparse.ArgumentParser(description='训练看储能站的小网络')
     parser.add_argument('--net', choices=['smoke', 'door'], required=True, help='smoke 看烟，door 看舱门')
@@ -151,6 +167,7 @@ def main():
     optimizer = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=1e-3)
     schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 5e-3, total_steps=args.steps)
     average = {k: v.clone() for k, v in net.state_dict().items()}
+    save(net, args.net, args.output)
     start, wait = time.time(), 0.0
     for step in range(args.steps):
         t = time.time()
@@ -167,9 +184,7 @@ def main():
         if step % 250 == 0:
             print(f'{step}/{args.steps} loss {loss.item():.3f} {time.time() - start:.0f} s，其中等图 {wait:.0f} s', flush=True)
     net.load_state_dict(average)
-    net.eval()
-    w, h = SMOKE if args.net == 'smoke' else DOOR
-    torch.onnx.export(net, torch.zeros(1, 3, h, w), args.output, input_names=['x'], output_names=['y'], dynamic_axes={k: {0: 'n'} for k in ('x', 'y')}, opset_version=12, dynamo=False)
+    save(net, args.net, args.output)
     print(f'{os.path.getsize(args.output) / 1024:.0f} KB')
     rng, items = np.random.default_rng(args.seed + 1000), []
     while len(items) < 1500:

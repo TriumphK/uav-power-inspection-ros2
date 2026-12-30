@@ -119,6 +119,9 @@ class YardMission(Mission):
         out = []
         for r in first:
             s = second.get((r.item, r.task))
+            if s is not None and self.agree(r, s):
+                out.append(s)
+                continue
             if s is None or s.level == UNKNOWN:
                 out.append(r)
                 continue
@@ -128,35 +131,53 @@ class YardMission(Mission):
             out.append(s)
         return out
 
+    def agree(self, r, s):
+        """刀闸：从两边看都不大清楚，但是看出来的角度一样，也算看清了，取平均，记在第二次的结果上"""
+        if r.task != 'switch' or not r.level == s.level == UNKNOWN or min(r.confidence, s.confidence) < 0.35 or max((abs(a - b) for a, b in zip(r.detail, s.detail)), default=90.0) > 6.0:
+            return False
+        s.detail, s.value = [0.5 * (a + b) for a, b in zip(r.detail, s.detail)], 0.5 * (r.value + s.value)
+        s.confidence, s.level = 1.0 - (1.0 - r.confidence) * (1.0 - s.confidence), NORMAL
+        self.judge([s])
+        s.text += '（两次都不大清楚，看出来的一样）'
+        return True
+
     # ---------- 看表 ----------
     def read(self, uav, bay, stop, tries=12):
         """
             用长焦看一块表。飞机的朝向会差两三度，长焦一眼只有七度宽，表不一定在画面里
             ---看到表盘、但是偏了或者没拍全，照着偏的多少转过去；没有看到就在四周找一圈
             ---正对着了还是读不出来，多半是被导线挡住了，往旁边挪一点
+            ---压力表旁边还有分合指示牌：表读出来了、牌没看清，也照上面的办法再看，表不用重读
         """
-        left, aim, moved = list(AROUND), self.trim[uav], 0
-        results = []
+        left, aim, moved, best = list(AROUND), self.trim[uav], 0, {}
         for _ in range(tries):
             if not self.go(uav, stop, aim):
                 break
             results = self.look(uav, bay, stop.items, stop.tasks, pitch=stop.pitch + aim[1])
+            for r in results:
+                if r.task == 'lamp':        # 没有收到答复，结论还是记在开关上
+                    r.task, r.item = 'switch', self.site.meters[r.item].device
+                if r.task not in best or best[r.task].level == UNKNOWN:
+                    best[r.task] = r
             r = results[0]
             off = [float(v) for v in r.detail]
             if r.level != UNKNOWN:
                 self.trim[uav] = (aim[0] + off[0], aim[1] + off[1])
-                return results
+            if all(k.level != UNKNOWN for k in best.values()):
+                break
             if len(off) == 2 and max(abs(v) for v in off) > 0.008:
                 aim = (aim[0] + off[0], aim[1] + off[1])
             elif len(off) == 2 and moved < 2:
                 moved += 1
                 stop = self.site.elsewhere(stop, 0.7 if moved == 1 else -1.4)
+            elif r.level != UNKNOWN:
+                break
             else:
                 left.pop(0)
                 if not left:
                     break
                 aim = (self.trim[uav][0] + math.radians(left[0][0]), self.trim[uav][1] + math.radians(left[0][1]))
-        return results or [self.unknown(uav, bay, stop.items[0], 'meter', '没有飞到')]
+        return list(best.values()) or [self.unknown(uav, bay, stop.items[0], 'meter', '没有飞到')]
 
     def judge_breaker(self, r):
         """开关的分合指示牌和运行方式对不对得上"""

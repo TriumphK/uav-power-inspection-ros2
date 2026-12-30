@@ -72,9 +72,9 @@ class FeederWorld(WorldMaker):
             return np.array([p.x, p.y, 0.0]), tilt(math.radians(float(s['angle'])), toward) @ own
         if s['kind'] == 'fallen':               # 横担支着，杆梢离地半米多
             return np.array([p.x, p.y, 0.15]), tilt(math.pi / 2.0 - math.asin(0.45 / h), toward) @ own
-        if s['kind'] == 'broken':               # 上半截搭在断口上，杆梢落在地上
+        if s['kind'] == 'broken':               # 上半截搭在断口上，杆梢落在地上；断得太高够不着地，就竖着挂在旁边
             at = float(s['at'])
-            down = tilt(math.pi - math.acos((at - 0.45) / (h - at)), toward)
+            down = tilt(math.pi - math.acos(min(1.0, (at - 0.45) / (h - at))), toward)
             top = np.array([p.x, p.y, at])
             return top - down @ np.array([0.0, 0.0, at]), down @ own
         return np.array([p.x, p.y, 0.0]), own
