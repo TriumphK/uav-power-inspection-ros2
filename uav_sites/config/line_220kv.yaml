@@ -1,0 +1,52 @@
+# 室外：一段 220 kV 双回线路。换成自己的线路，改这个文件就行
+# 坐标系 map：x 沿线路，y 朝左，z 朝上，单位 m
+name: 220 kV 演示线路
+type: line
+
+# 杆塔：位置、线路在这里的走向（度）
+towers:
+  - {name: T1, position: [30.0, 0.0], yaw: 0.0}
+  - {name: T2, position: [90.0, 0.0], yaw: 0.0}
+  - {name: T3, position: [150.0, 0.0], yaw: 0.0}
+
+# 塔型：双回鼓型塔，左右各三层横担，每层挂一相
+tower:
+  height: 32.0          # 塔顶
+  width: 3.0            # 塔身下部的宽度
+  arms:                 # 从下往上，z 是横担高度，half 是挂点离中心多远
+    - {z: 18.0, half: 5.0}
+    - {z: 23.5, half: 6.0}
+    - {z: 29.0, half: 5.0}
+
+string:                 # 悬垂绝缘子串
+  length: 2.4           # 从挂点到线夹
+  discs: 14
+  diameter: 0.28
+  fitting: 0.18         # 上下两头各有多长是金具，没有伞裙
+
+conductor:
+  sag: 1.6              # 档距中间的弧垂
+  radius: 0.05
+
+# 无人机离它们至少多远（从机身外廓算起）。以线路的电压等级和当地规程为准
+keep:
+  live: 4.0             # 导线、绝缘子串
+  tower: 2.5            # 塔身、横担
+
+# 编队巡线时，两侧离线路中心多远；停在杆塔前面多远，斜着看过去，绝缘子后面就不是塔身
+standoff: 15.0
+stop_before: 4.0
+closeup: 6.5            # 发现问题以后，抵近到离绝缘子多远
+
+fence: [-40.0, -45.0, 0.0, 190.0, 45.0, 60.0]
+
+# 停机坪，每架一个，再加一个备降
+pads:
+  - {name: H1, id: 1, position: [0.0, -8.0, 0.02], yaw: 0.0, size: 1.0}
+  - {name: H2, id: 2, position: [0.0, -4.0, 0.02], yaw: 0.0, size: 1.0}
+  - {name: H3, id: 3, position: [0.0, 0.0, 0.02], yaw: 0.0, size: 1.0}
+  - {name: H4, id: 4, position: [0.0, 4.0, 0.02], yaw: 0.0, size: 1.0}
+  - {name: H5, id: 5, position: [0.0, 8.0, 0.02], yaw: 0.0, size: 1.0}
+  - {name: H9, id: 9, position: [170.0, 12.0, 0.02], yaw: 0.0, size: 1.0}   # 线路那一头的备降点
+  # 会走的平台：位置由平台自己报告，这里是一开始停的地方
+  - {name: R1, id: 50, position: [8.0, 14.0, 0.45], yaw: 0.0, size: 1.0, moving: true}

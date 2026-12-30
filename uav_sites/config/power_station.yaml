@@ -1,0 +1,67 @@
+# 室内：一层供电小室，中间是走廊，两边是房间。换成自己的站，改这个文件就行
+# 坐标系 map：x 沿走廊，y 朝左，z 朝上，单位 m
+name: 10 kV 配电站
+type: station
+
+flight_height: 1.6      # 平时飞多高
+ceiling: 3.8
+wall: 0.2               # 墙厚
+keep: 0.12              # 离墙、离柜子至少多远（从桨保护的外廓算起）
+view_distance: 1.8      # 看柜子时离柜面多远
+
+# 走廊和门厅，停机坪在门厅里
+corridor: {area: [-7.0, -1.4, 25.0, 1.4]}
+hall: {area: [-7.0, -4.5, 0.0, 4.5]}
+
+# 每个房间：范围、门开在哪里、有哪些设备、要做哪些检查
+# 检查项目：temperature 测温，cabinet 机柜状态，person 有没有人
+rooms:
+  - name: hv
+    title: 高压室
+    area: [0.0, 1.4, 11.0, 7.6]
+    door: {side: south, at: 5.5, width: 1.6}
+    tasks: [temperature, cabinet, person]
+    cabinets: {prefix: G, title: 开关柜, count: 9, size: [0.8, 1.5, 2.3], from: [1.9, 6.0], facing: south}
+  - name: relay
+    title: 继保室
+    area: [11.0, 1.4, 18.0, 7.6]
+    door: {side: south, at: 14.5, width: 1.6}
+    tasks: [temperature, cabinet, person]
+    cabinets: {prefix: P, title: 保护屏, count: 6, size: [0.8, 0.6, 2.3], from: [12.1, 6.7], facing: south, panel: relay}
+  - name: battery
+    title: 蓄电池室
+    area: [18.0, 1.4, 25.0, 7.6]
+    door: {side: south, at: 21.5, width: 1.6}
+    tasks: [temperature, person]
+    cabinets: {prefix: B, title: 电池架, count: 4, size: [1.2, 0.7, 1.7], from: [19.1, 6.7], facing: south, panel: rack}
+  - name: lv
+    title: 低压配电室
+    area: [0.0, -7.6, 10.0, -1.4]
+    door: {side: north, at: 5.0, width: 1.6}
+    tasks: [temperature, cabinet, person]
+    cabinets: {prefix: D, title: 低压柜, count: 8, size: [0.8, 0.8, 2.3], from: [1.8, -6.6], facing: north}
+  - name: capacitor
+    title: 电容器室
+    area: [10.0, -7.6, 17.0, -1.4]
+    door: {side: north, at: 13.5, width: 1.6}
+    tasks: [temperature, person]
+    cabinets: {prefix: C, title: 电容器柜, count: 4, size: [1.2, 1.0, 2.3], from: [11.1, -6.5], facing: north, panel: louver}
+  - name: transformer
+    title: 干变室
+    area: [17.0, -7.6, 25.0, -1.4]
+    door: {side: north, at: 21.0, width: 1.6}
+    tasks: [temperature, person]
+    cabinets: {prefix: T, title: 干式变压器, count: 2, size: [2.0, 1.4, 2.0], from: [19.0, -6.2], facing: north, panel: louver, gap: 1.0}
+
+# 柜子现在的运行方式：没有写的都是合闸、远方、没有告警（保护屏是运行灯亮），见 uav_sites/panels.py
+normal:
+  G09: {closed: false, open: true}      # 备用
+  D08: {closed: false, open: true}
+
+fence: [-7.0, -7.6, 0.0, 25.0, 7.6, 3.8]
+
+pads:
+  - {name: H1, id: 1, position: [-5.5, -3.0, 0.02], yaw: 0.0, size: 0.7}
+  - {name: H2, id: 2, position: [-5.5, 0.0, 0.02], yaw: 0.0, size: 0.7}
+  - {name: H3, id: 3, position: [-5.5, 3.0, 0.02], yaw: 0.0, size: 0.7}
+  - {name: R1, id: 50, position: [-2.5, -2.8, 0.35], yaw: 0.0, size: 0.7, moving: true}

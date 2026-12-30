@@ -1,0 +1,54 @@
+newmtl LandingFoam
+Ka 0.702 0.702 0.702
+Kd 0.702 0.702 0.702
+Ks 0.1 0.1 0.1
+Ns 20
+
+newmtl LandingRubber
+Ka 0.004 0.004 0.004
+Kd 0.004 0.004 0.004
+Ks 0.1 0.1 0.1
+Ns 20
+
+newmtl CarbonFiber
+Ka 0.060 0.060 0.070
+Kd 0.060 0.060 0.070
+Ks 0.1 0.1 0.1
+Ns 20
+
+newmtl Metal
+Ka 0.319 0.319 0.319
+Kd 0.319 0.319 0.319
+Ks 0.1 0.1 0.1
+Ns 20
+
+newmtl RailsRubber
+Ka 0.100 0.100 0.100
+Kd 0.100 0.100 0.100
+Ks 0.1 0.1 0.1
+Ns 20
+
+newmtl FMUK66
+Ka 0.996 0.996 0.996
+Kd 0.996 0.996 0.996
+Ks 0.1 0.1 0.1
+Ns 20
+
+newmtl RailsAntennaHolder
+Ka 0.957 0.957 0.000
+Kd 0.957 0.957 0.000
+Ks 0.1 0.1 0.1
+Ns 20
+
+newmtl LandingPlastic
+Ka 0.523 0.523 0.523
+Kd 0.523 0.523 0.523
+Ks 0.1 0.1 0.1
+Ns 20
+
+newmtl FMURubber
+Ka 0.188 0.231 0.588
+Kd 0.188 0.231 0.588
+Ks 0.1 0.1 0.1
+Ns 20
+

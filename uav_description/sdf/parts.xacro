@@ -1,0 +1,189 @@
+<?xml version="1.0"?>
+<!-- 几种机型公用的零件：旋翼、飞控的传感器、相机、定位、内置飞控 -->
+<sdf version="1.9" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- 旋翼：dir 是 ccw 或者 cw，从上往下看。Gazebo 自带的电机插件算推力、反扭矩和阻力 -->
+  <xacro:macro name="rotor" params="index x y z dir name kf km max_speed mass radius up:=0.0125 down:=0.025 drag:=8.06428e-05 **looks">
+    <link name="rotor_${index}">
+      <gravity>true</gravity>
+      <pose>${x} ${y} ${z} 0 0 0</pose>
+      <inertial>
+        <mass>${mass}</mass>
+        <inertia>
+          <ixx>${mass * 0.02 * radius * radius + 1e-7}</ixx>
+          <iyy>${mass * 0.10 * radius * radius + 1e-7}</iyy>
+          <izz>${mass * 0.10 * radius * radius + 1e-7}</izz>
+        </inertia>
+      </inertial>
+      <xacro:insert_block name="looks"/>
+    </link>
+    <joint name="rotor_${index}_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>rotor_${index}</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-1e+16</lower>
+          <upper>1e+16</upper>
+        </limit>
+        <dynamics>
+          <damping>0.0</damping>
+        </dynamics>
+      </axis>
+    </joint>
+    <plugin filename="gz-sim-multicopter-motor-model-system" name="gz::sim::systems::MulticopterMotorModel">
+      <robotNamespace>${name}</robotNamespace>
+      <jointName>rotor_${index}_joint</jointName>
+      <linkName>rotor_${index}</linkName>
+      <turningDirection>${dir}</turningDirection>
+      <timeConstantUp>${up}</timeConstantUp>
+      <timeConstantDown>${down}</timeConstantDown>
+      <maxRotVelocity>${max_speed}</maxRotVelocity>
+      <motorConstant>${kf}</motorConstant>
+      <momentConstant>${km}</momentConstant>
+      <commandSubTopic>command/motor_speed</commandSubTopic>
+      <motorNumber>${index}</motorNumber>
+      <rotorDragCoefficient>${drag}</rotorDragCoefficient>
+      <rollingMomentCoefficient>1e-06</rollingMomentCoefficient>
+      <rotorVelocitySlowdownSim>10</rotorVelocitySlowdownSim>
+      <motorType>velocity</motorType>
+    </plugin>
+  </xacro:macro>
+
+  <!-- 飞控用的传感器。名字和 PX4 官方的模型一样，PX4 按名字找它们 -->
+  <!-- altitude：场景的原点海拔多高。气压计、卫星定位的高度要对得上，不然 PX4 一开机高度会跳 -->
+  <xacro:macro name="autopilot_sensors" params="gps altitude">
+    <sensor name="air_pressure_sensor" type="air_pressure">
+      <always_on>1</always_on>
+      <update_rate>50</update_rate>
+      <air_pressure>
+        <reference_altitude>${altitude}</reference_altitude>
+        <pressure>
+          <noise type="gaussian">
+            <mean>0</mean>
+            <stddev>3</stddev>
+          </noise>
+        </pressure>
+      </air_pressure>
+    </sensor>
+    <sensor name="magnetometer_sensor" type="magnetometer">
+      <always_on>1</always_on>
+      <update_rate>100</update_rate>
+      <magnetometer>
+        <x><noise type="gaussian"><stddev>0.0001</stddev></noise></x>
+        <y><noise type="gaussian"><stddev>0.0001</stddev></noise></y>
+        <z><noise type="gaussian"><stddev>0.0001</stddev></noise></z>
+      </magnetometer>
+    </sensor>
+    <sensor name="imu_sensor" type="imu">
+      <always_on>1</always_on>
+      <update_rate>250</update_rate>
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>0</mean><stddev>0.0008726646</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>0.0008726646</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>0.0008726646</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><mean>0</mean><stddev>0.00637</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>0.00637</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>0.00686</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
+    </sensor>
+    <xacro:if value="${gps}">
+      <sensor name="navsat_sensor" type="navsat">
+        <always_on>1</always_on>
+        <update_rate>30</update_rate>
+      </sensor>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- 相机。话题没有人订阅时 Gazebo 不渲染，不占电脑 -->
+  <xacro:macro name="camera" params="name uav pose width height fov rate format:=R8G8B8 noise:=0.007 far:=200 near:=0.05">
+    <sensor name="${name}_camera" type="camera">
+      <pose>${pose}</pose>
+      <update_rate>${rate}</update_rate>
+      <topic>${uav}/${name}/image</topic>
+      <gz_frame_id>${uav}/${name}_camera</gz_frame_id>
+      <camera name="${name}">
+        <camera_info_topic>${uav}/${name}/camera_info</camera_info_topic>
+        <horizontal_fov>${fov}</horizontal_fov>
+        <image>
+          <width>${width}</width>
+          <height>${height}</height>
+          <format>${format}</format>
+        </image>
+        <clip>
+          <near>${near}</near>
+          <far>${far}</far>
+        </clip>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>${noise}</stddev>
+        </noise>
+        <!-- 场景里标着 visibility_flags 2 的热点，只有热像仪看得到 -->
+        <visibility_mask>4294967293</visibility_mask>
+      </camera>
+    </sensor>
+  </xacro:macro>
+
+  <!-- 红外热像仪：16 位，每一级 0.01 K -->
+  <xacro:macro name="thermal_camera" params="uav pose width height fov rate far:=200">
+    <sensor name="thermal_camera" type="thermal_camera">
+      <pose>${pose}</pose>
+      <update_rate>${rate}</update_rate>
+      <topic>${uav}/thermal/image</topic>
+      <gz_frame_id>${uav}/thermal_camera</gz_frame_id>
+      <camera name="thermal">
+        <camera_info_topic>${uav}/thermal/camera_info</camera_info_topic>
+        <horizontal_fov>${fov}</horizontal_fov>
+        <image>
+          <width>${width}</width>
+          <height>${height}</height>
+          <format>L16</format>
+        </image>
+        <clip>
+          <near>0.05</near>
+          <far>${far}</far>
+        </clip>
+      </camera>
+      <plugin filename="gz-sim-thermal-sensor-system" name="gz::sim::systems::ThermalSensor">
+        <min_temp>233.15</min_temp>
+        <max_temp>623.15</max_temp>
+        <resolution>0.01</resolution>
+      </plugin>
+    </sensor>
+  </xacro:macro>
+
+  <!-- 单位颜色的外形 -->
+  <xacro:macro name="paint" params="r g b a:=1 shine:=0.2">
+    <material>
+      <ambient>${r} ${g} ${b} ${a}</ambient>
+      <diffuse>${r} ${g} ${b} ${a}</diffuse>
+      <specular>${shine} ${shine} ${shine} 1</specular>
+    </material>
+  </xacro:macro>
+
+  <!-- 定位的真值。uav_autopilot 的节点加上误差以后再给上层用；PX4 用视觉定位时也听它 -->
+  <xacro:macro name="odometry" params="name">
+    <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+      <dimensions>3</dimensions>
+      <odom_publish_frequency>50</odom_publish_frequency>
+      <odom_frame>map</odom_frame>
+      <robot_base_frame>${name}/base_link</robot_base_frame>
+    </plugin>
+  </xacro:macro>
+
+  <!-- 内置飞控，flight:=gz 时才有；flight:=px4 时由 PX4 控制电机 -->
+  <xacro:macro name="autopilot" params="flight airframe battery battery_faster">
+    <xacro:if value="${flight == 'gz'}">
+      <plugin filename="uav_autopilot_system" name="uav_gz_plugins::AutopilotSystem">
+        <airframe>${airframe}</airframe>
+        <battery>${battery}</battery>
+        <battery_faster>${battery_faster}</battery_faster>
+      </plugin>
+    </xacro:if>
+  </xacro:macro>
+</sdf>
