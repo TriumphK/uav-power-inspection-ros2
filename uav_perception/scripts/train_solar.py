@@ -64,8 +64,10 @@ def painted(rng):
     kind = int(rng.integers(0, len(KINDS)))
     cw, ch = w / 6.0, h / 24.0
 
+    halo = rng.uniform(0.0, 0.5)        # 旁边的也跟着热一点，有时候没有
+
     def cell(i, j, rise):
-        for grow, part in ((0.8, 0.35), (0.0, 1.0)):
+        for grow, part in ((0.8, halo), (0.0, 1.0)):
             a, b, c, d = int((i - 0.5 * grow) * cw), int((j - grow) * ch), int((i + 1 + 0.5 * grow) * cw), int((j + 1 + grow) * ch)
             patch = x[max(0, b):d, max(0, a):c]
             patch[:] = np.maximum(patch, x[0, 0] + part * rise)
@@ -92,6 +94,8 @@ def painted(rng):
             cv2.ellipse(x, c, (int(rng.integers(3, 8)), int(rng.integers(3, 8))), float(rng.uniform(0, 180)), 0, 360, float(base + rng.uniform(9, 25)), -1)
             for _ in range(rng.integers(1, 6)):
                 x[min(h - 2, max(0, c[1] + rng.integers(-14, 14))), min(w - 2, max(0, c[0] + rng.integers(-10, 10)))] = base + rng.uniform(0, 8)
+            if rng.random() < 0.7:
+                x = cv2.GaussianBlur(x, (0, 0), rng.uniform(0.5, 1.8))
     edge = rng.uniform(2, 9)        # 铝框凉一些
     x[:2] -= edge
     x[-2:] -= edge

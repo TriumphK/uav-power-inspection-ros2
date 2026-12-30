@@ -1,0 +1,16 @@
+# 让一架边飞边看：/uav1/scan。on 为真就开始，相机来一张、机载电脑算一张；on 为假就停下来，答复这一路看到了什么
+# 同样的请求多发一次没有关系：答复丢了就再发一次，得到的还是那份结果
+bool on
+string area         # 光伏是第几排，风机是哪片叶片
+string[] items      # 光伏只看哪几个支架或者哪几排，空着就是拍到什么看什么；风机写叶片的编号
+string task         # module 光伏组件，blade 叶片表面
+float32 pitch       # 云台往下转多少 rad
+float32[] state     # 看叶片时要：机头朝向、停机角度 rad
+---
+bool success
+string message
+InspectionResult[] results      # 只有有问题的
+string[] seen       # 看清楚了哪些：光伏是组件的编号；叶片是一段一段的“从 到”，离轮毂中心多远 m
+uint32 images
+uint64 raw_bytes
+float32 compute_ms  # 一共算了多久

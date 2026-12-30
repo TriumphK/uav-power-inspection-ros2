@@ -47,19 +47,19 @@ class Board:
         return [k for k, seen in zip(keys, ok.reshape(-1, 4).all(1)) if seen]
 
 
-def align(site, table, color, camera, reach=0.55):
+def align(site, table, color, camera, few=4, reach=0.55):
     """
         对着铝边框，看板面实际比算出来的偏了多少：(du, dv, 有多大把握)
         ---把板面拉平，边框就是一横一竖的亮线；横着、竖着各加起来，和应该在的位置比一比
+        ---整块都拍到的组件不到 few 块就不对了
     """
     board = Board(site, table, camera)
     seen = board.visible()
-    if len(seen) < 4:
+    if len(seen) < few:
         return 0.0, 0.0, 0.0
-    columns = [c for c, _ in seen]
-    u0, _, _, _ = site.cell_box(min(columns), 0)
-    _, _, u1, _ = site.cell_box(max(columns), 0)
-    v0, v1 = 0.0, site.slope
+    columns, rows = [c for c, _ in seen], sorted({k for _, k in seen})
+    u0, v0, _, _ = site.cell_box(min(columns), rows[0])
+    _, _, u1, v1 = site.cell_box(max(columns), rows[-1])
     pad = reach + 0.1
     width, height = int((u1 - u0 + 2 * pad) * LINES), int((v1 - v0 + 2 * pad) * LINES)
     flat = board.flatten(color, u0 - pad, v0 - pad, u1 + pad, v1 + pad, width, height)
@@ -72,7 +72,7 @@ def align(site, table, color, camera, reach=0.55):
     out, sure = [], []
     for profile, places, length in (
             (line[inside].mean(0), [site.cell_box(c, 0)[i] for c in range(min(columns), max(columns) + 1) for i in (0, 2)], width),
-            (line[:, int(pad * LINES):width - int(pad * LINES)].mean(1)[::-1], [site.cell_box(0, k)[i] for k in range(2) for i in (1, 3)], height)):
+            (line[:, int(pad * LINES):width - int(pad * LINES)].mean(1)[::-1], [site.cell_box(0, k)[i] for k in rows for i in (1, 3)], height)):
         start = (u0 if length == width else v0) - pad
         steps = np.arange(-reach, reach + 1e-6, 0.5 / LINES)
         at = (np.asarray(places)[None, :] + steps[:, None] - start) * LINES - 0.5
@@ -114,8 +114,11 @@ class SolarScan:
     def __init__(self, site, rules, net=None, tables=None):
         self.site, self.rules, self.net = site, rules, net
         self.tables = [t for t in site.tables if not tables or t.id in tables or str(t.row) in tables]
+        self.few = 4            # 一张图上至少整块拍到几块才用，抵近看时改成 1
         self.seen = {}          # 组件 -> [每次看到的]
-        self.pictures = {}      # 组件 -> (离画面中心多远, 红外小图, 可见光小图, 红外图, 板面, 可见光里的异物)
+        self.pictures = {}      # 组件 -> (离画面中心多远, 红外小图, 可见光小图, 整张图, 支架, 修正, 在板面上的范围)
+        self.base = float('nan')        # 正常的组件多少度
+        self.usual = None               # 正常的组件看起来什么样
 
     # ---------- 一张图 ----------
     def add(self, frame):
@@ -123,9 +126,9 @@ class SolarScan:
         count = 0
         for t in self.tables:
             near = Board(self.site, t, frame.camera)
-            if len(near.visible()) < 4:
+            if len(near.visible()) < self.few:
                 continue
-            du, dv, sure = align(self.site, t, frame.color, frame.camera)
+            du, dv, sure = align(self.site, t, frame.color, frame.camera, self.few)
             if sure < self.rules['align_sure']:
                 continue
             count += self.read(t, frame, (du, dv))
@@ -147,32 +150,32 @@ class SolarScan:
         for (c, k), patch, color in zip(keys, patches, colors):
             name = f'{table.id}-{"DU"[k]}{c + 1}'
             box = site.cell_box(c, k)
-            center, depth = hot.pixels([(0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3]))])
+            center, _ = hot.pixels([(0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3]))])
             away = float(np.hypot(*(center[0] - middle)))
             self.seen.setdefault(name, []).append(measure(patch))
             if name not in self.pictures or away < self.pictures[name][0]:
                 small = cv2.resize(patch, PATCH, interpolation=cv2.INTER_AREA)
-                self.pictures[name] = (away, small, color, frame, table, shift, box, float(depth[0]))
+                self.pictures[name] = (away, small, color, frame, table, shift, box)
         return len(keys)
 
     # ---------- 合起来 ----------
-    def finish(self, least=2):
+    def finish(self, least=2, base=None, usual=None, strings=True):
         """
             返回 (有问题的, 看清楚了的)。有问题的是 [{'item', 'kind', 'rise', 'hot', 'level', 'text', 'parts', 'confidence'}]
             ---一串里大部分都偏热，就当成一整串的问题，只报一条
+            ---抵近看时画面里没有几块，正常的组件多少度（base）、什么样（usual）要用前面扫描得到的
         """
         rules = self.rules
         sums = {k: np.median(np.array(v), 0) for k, v in self.seen.items() if len(v) >= least}
         if not sums:
             return [], []
-        base = float(np.percentile([v[0] for v in sums.values()], 35))      # 正常的组件多少度
-        self.base = base
-        usual = np.median(np.stack([soft(self.pictures[k][2]) for k in sums]), 0)       # 一块正常的组件看起来什么样
-        out, strings = [], {}
-        for name in sums:
-            strings.setdefault(self.site.modules[name].string, []).append(name)
+        self.base = base = float(np.percentile([v[0] for v in sums.values()], 35)) if base is None else base
+        self.usual = usual = np.median(np.stack([soft(self.pictures[k][2]) for k in sums]), 0) if usual is None else usual
+        out, groups = [], {}
+        for name in sums if strings else ():
+            groups.setdefault(self.site.modules[name].string, []).append(name)
         whole = set()
-        for string, names in strings.items():
+        for string, names in groups.items():
             warm = [n for n in names if sums[n][0] - base >= rules['module_rise']]
             if len(names) >= 6 and len(warm) >= 0.7 * len(names):
                 rise = float(np.median([sums[n][0] for n in warm]) - base)
@@ -198,9 +201,9 @@ class SolarScan:
         if rise >= rules['module_rise'] and not striped and hottest - middle < 0.7 * rules['notice'] and not covered:
             kind, sure = 'module', 1.0
         else:
-            # 网络给每一类的可能性，乘上别的证据
+            # 网络给每一类的可能性，乘上别的证据。可见光里什么都没有，就不会是被挡住了
             weight = np.array([0.0, 1.0, 1.0, 1.0, 1.0]) if chance is None else np.array([0.0, *chance[1:]]) + 0.02
-            weight *= [0.0, 0.3 if covered else 1.0, 4.0 if striped else 0.1, (6.0 if lines > 0.6 else 0.3) if covered else 0.3, (6.0 if lines <= 0.6 else 0.6) if covered else 0.2]
+            weight *= [0.0, 0.3 if covered else 1.0, 4.0 if striped else 0.1, (6.0 if lines > 0.6 else 0.3) if covered else 0.3, (6.0 if lines <= 0.6 else 0.6) if covered else 0.01]
             kind, sure = KINDS[int(np.argmax(weight))], float(weight.max() / weight.sum())
             if kind == 'hot' and peak < rules['notice']:
                 return None
@@ -216,7 +219,7 @@ class SolarScan:
             if not keys:
                 return None
             name = sorted(keys, key=lambda k: self.site.modules[k].column)[len(keys) // 2]
-        _, _, _, frame, table, shift, box, _ = self.pictures[name]
+        _, _, _, frame, table, shift, box = self.pictures[name]
         u, v = 0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3])
         area = (u - 1.8, v - 1.35, u + 1.8, v + 1.35)
         heat = Board(self.site, table, frame.thermal_camera, shift).flatten(frame.celsius, *area, 320, 240)

@@ -1,8 +1,10 @@
 # 让一架看一看面前的设备：/uav1/inspect。机载电脑拍几张、当场算完再答复
-string area         # 杆塔或者房间
-string[] items      # 看哪几台设备：绝缘子串或者柜子的编号。只找人时空着
-string[] tasks      # temperature 测温，cabinet 机柜状态，person 人员，insulator 绝缘子
+string area         # 杆塔、房间、支架或者叶片
+string[] items      # 看哪几台设备：绝缘子串、柜子、光伏组件或者叶片的编号。只找人时空着
+string[] tasks      # temperature 测温，cabinet 机柜状态，person 人员，insulator 绝缘子，module 光伏组件，rotor 叶片停在哪里，blade 叶片表面
 bool close          # 是抵近看
+float32 pitch       # 云台往下转多少 rad，0 是平着看。没有云台的不用管
+float32[] state     # 看叶片时要：机头朝向、停机角度 rad（rotor 看出来的）
 ---
 bool success
 string message

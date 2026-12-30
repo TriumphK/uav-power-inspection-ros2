@@ -523,12 +523,22 @@ private:
         const auto it = pads.find(home_pad);
         const Vec3 home = it != pads.end() ? it->second.p : ground;
         const double z = home.z() + config.leg + config.landing.approach_height;
+        const double far = std::hypot(home.x() - odom.p.x(), home.y() - odom.p.y());
         std::vector<Vec3> route;
         if (map && map->indoor)
         {
             route = router().route(odom.p, Vec3(home.x(), home.y(), z));
         }
-        const double far = std::hypot(home.x() - odom.p.x(), home.y() - odom.p.y());
+        else if (map && map->weave && far > 6.0)
+        {
+            // 障碍物上下左右都有，不一定能直着往上升：找一条路到停机坪上空，几架的高度错开
+            route = router().route(
+                odom.p, Vec3(home.x(), home.y(), home.z() + config.return_height + (config.id - 1) * config.return_step));
+            if (!route.empty())
+            {
+                route.push_back(Vec3(home.x(), home.y(), z));
+            }
+        }
         if (route.empty())
         {
             // 升到返航高度，平着飞回去；离得很近就不用升

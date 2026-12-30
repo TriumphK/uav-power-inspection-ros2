@@ -55,6 +55,7 @@ class StationSite:
 
     kind = 'station'
     indoor = True
+    camera = {'gimbal': False, 'front_fov': 0.873}      # 前面的相机要不要云台，看多宽 rad
 
     def __init__(self, data):
         self.name = data['name']

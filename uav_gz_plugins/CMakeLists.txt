@@ -26,7 +26,10 @@ add_library(uav_autopilot_system SHARED src/autopilot_system.cpp)
 ament_target_dependencies(uav_autopilot_system uav_core)
 target_link_libraries(uav_autopilot_system gz-sim::gz-sim gz-plugin::register)
 
-install(TARGETS uav_autopilot_system DESTINATION lib/${PROJECT_NAME})
+add_library(uav_gimbal_system SHARED src/gimbal_system.cpp)
+target_link_libraries(uav_gimbal_system gz-sim::gz-sim gz-plugin::register)
+
+install(TARGETS uav_autopilot_system uav_gimbal_system DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
 

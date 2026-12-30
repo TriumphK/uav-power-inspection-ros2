@@ -9,17 +9,19 @@
 
 /*
     读 uav_sites 导出的障碍物地图
+    ---load_world_map 读文件；parse_world_map 读一段文字，飞行中换地图时用
+    ---写得不对时抛 YAML::Exception
     ---只有这个头文件要用 yaml-cpp，别的都不用
 */
 namespace uav_core
 {
-inline WorldMap load_world_map(const std::string& path)
+inline WorldMap to_world_map(const YAML::Node& y)
 {
-    const YAML::Node y = YAML::LoadFile(path);
     const auto vec = [](const YAML::Node& n, int at = 0)
     { return Vec3(n[at].as<double>(), n[at + 1].as<double>(), n[at + 2].as<double>()); };
     WorldMap m;
     m.indoor = y["indoor"].as<bool>();
+    m.weave = y["weave"] && y["weave"].as<bool>();
     m.fence.lo = vec(y["fence"]);
     m.fence.hi = vec(y["fence"], 3);
     m.ceiling = y["ceiling"].as<double>();
@@ -44,6 +46,16 @@ inline WorldMap load_world_map(const std::string& path)
         m.boxes.push_back(b);
     }
     return m;
+}
+
+inline WorldMap load_world_map(const std::string& path)
+{
+    return to_world_map(YAML::LoadFile(path));
+}
+
+inline WorldMap parse_world_map(const std::string& text)
+{
+    return to_world_map(YAML::Load(text));
 }
 } // namespace uav_core
 

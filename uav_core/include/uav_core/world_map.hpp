@@ -10,7 +10,7 @@
 /*
     已知的障碍物：导线、杆塔用胶囊体（线段加半径），墙、机柜用长方体，再加上能飞的范围
     ---算离得最近的点，给避碰用
-    ---规划路线：室外从线路上方翻过去，室内在平面图上绕
+    ---规划路线：室外从线路上方翻过去，室内在平面图上绕，风机叶片这种上下左右都有的，在三维格子里找
 */
 namespace uav_core
 {
@@ -55,6 +55,7 @@ public:
     Fence fence;
     double ceiling = 1e6; // 室内的吊顶，室外不用管
     bool indoor = false;
+    bool weave = false; // 室外也不用非得从上面翻过去，能从中间穿就穿
 
     static Vec3 closest_on_segment(const Vec3& a, const Vec3& b, const Vec3& p)
     {
@@ -182,6 +183,7 @@ public:
 /*
     找一条从 a 到 b 的路，返回中间要经过的点，最后一个是 b。找不到返回空
     ---室外：能直着走就直着走；不行就升到比障碍物都高的地方平移过去，再降下来
+    ---室外而且地图上写着 weave：不行就在三维格子里用 A* 找一条近路，从叶片之间穿过去
     ---室内：在当前高度的平面上用 A* 绕，再把多余的点去掉
 */
 class RoutePlanner
@@ -193,6 +195,7 @@ public:
 
     double extra = 0.3;        // 规划时比避碰多留一点余量 m
     double cell = 0.15;        // 室内栅格 m
+    double big_cell = 1.0;     // 室外三维格子最小多大 m，地方大时自动放大
     double climb_margin = 2.0; // 翻过去时比安全距离再高多少 m
 
     std::vector<Vec3> route(const Vec3& a, const Vec3& b) const
@@ -201,7 +204,19 @@ public:
         {
             return {b};
         }
-        return map->indoor ? around(a, b) : over(a, b);
+        if (map->indoor)
+        {
+            return around(a, b);
+        }
+        if (map->weave)
+        {
+            const auto way = through(a, b);
+            if (!way.empty())
+            {
+                return way;
+            }
+        }
+        return over(a, b);
     }
 
 private:
@@ -228,6 +243,116 @@ private:
             }
         }
         return {};
+    }
+
+    std::vector<Vec3> through(const Vec3& a, const Vec3& b) const
+    {
+        const Vec3 lo = map->fence.lo, size = map->fence.hi - map->fence.lo;
+        const double step = std::max(big_cell, std::cbrt(size.prod() / 1.5e6)); // 最多一百五十万格
+        const int w = static_cast<int>(size.x() / step), h = static_cast<int>(size.y() / step),
+                  d = static_cast<int>(size.z() / step);
+        if (w <= 0 || h <= 0 || d <= 0 || !size.allFinite() || size.maxCoeff() > 2000.0)
+        {
+            return {};
+        }
+        const auto center = [&](int k)
+        {
+            return Vec3(lo.x() + (k % w + 0.5) * step, lo.y() + (k / w % h + 0.5) * step,
+                        lo.z() + (k / (w * h) + 0.5) * step);
+        };
+        const auto index = [&](const Vec3& p)
+        {
+            const Vec3 q = (p - lo) / step;
+            const int i = static_cast<int>(clamp(std::floor(q.x()), 0.0, w - 1.0));
+            const int j = static_cast<int>(clamp(std::floor(q.y()), 0.0, h - 1.0));
+            const int l = static_cast<int>(clamp(std::floor(q.z()), 0.0, d - 1.0));
+            return (l * h + j) * w + i;
+        };
+        const size_t total = static_cast<size_t>(w) * h * d;
+        std::vector<float> margin(total, -2e9F), cost(total, 1e9F);
+        std::vector<int> parent(total, -1);
+        const int start = index(a), goal = index(b);
+        const double e = std::min(slack(a, b), extra);
+        const double need = extra + 0.15 * step;      // 两格中间会比两头离得更近一点
+        const double low = std::min({a.z(), b.z(), 3.0}); // 不贴着地面走
+        using Item = std::pair<float, int>;
+        std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+        cost[start] = 0.0F;
+        open.push({0.0F, start});
+        const Vec3 target = center(goal), first = center(start);
+        const auto guess = [&](int k) { return static_cast<float>(1.1 * (center(k) - target).norm()); };
+        while (!open.empty())
+        {
+            const auto [f, k] = open.top();
+            open.pop();
+            if (k == goal)
+            {
+                break;
+            }
+            if (f > cost[k] + guess(k) + 1e-3F)
+            {
+                continue;
+            }
+            const int x = k % w, y = k / w % h, z = k / (w * h);
+            for (int m = 0; m < 27; ++m)
+            {
+                const int dx = m % 3 - 1, dy = m / 3 % 3 - 1, dz = m / 9 - 1;
+                const int nx = x + dx, ny = y + dy, nz = z + dz;
+                if (m == 13 || nx < 0 || ny < 0 || nz < 0 || nx >= w || ny >= h || nz >= d)
+                {
+                    continue;
+                }
+                const int n = (nz * h + ny) * w + nx;
+                const Vec3 p = center(n);
+                if (margin[n] < -1e9F)
+                {
+                    margin[n] = static_cast<float>(map->margin(p));
+                }
+                const bool near_end = std::min((p - first).norm(), (p - target).norm()) < 1.8 * step;
+                if (n != goal && (margin[n] < (near_end ? std::min(e, need) : need) || p.z() < low))
+                {
+                    continue;
+                }
+                const float wall = static_cast<float>(clamp((need + 2.0 - margin[n]) / 2.0, 0.0, 1.0));
+                const float c = cost[k] + static_cast<float>(step * std::sqrt(static_cast<double>(dx * dx + dy * dy + dz * dz))) * (1.0F + 0.3F * wall);
+                if (c < cost[n])
+                {
+                    cost[n] = c;
+                    parent[n] = k;
+                    open.push({c + guess(n), n});
+                }
+            }
+        }
+        if (goal != start && parent[goal] < 0)
+        {
+            return {};
+        }
+        std::vector<Vec3> raw = {b};
+        for (int k = goal == start ? -1 : parent[goal]; k >= 0 && k != start; k = parent[k])
+        {
+            raw.push_back(center(k));
+        }
+        raw.push_back(a);
+        std::reverse(raw.begin(), raw.end());
+        return straighten(raw, e);
+    }
+
+    // 能直接看到的点之间拉直
+    std::vector<Vec3> straighten(const std::vector<Vec3>& raw, double e) const
+    {
+        std::vector<Vec3> out;
+        size_t i = 0;
+        while (i + 1 < raw.size())
+        {
+            size_t j = raw.size() - 1;
+            while (j > i + 1 && !map->clear(raw[i], raw[j], std::min(extra, 0.8 * extra + 0.2 * e)))
+            {
+                --j;
+            }
+            out.push_back(raw[j]);
+            i = j;
+        }
+        return out;
     }
 
     std::vector<Vec3> around(const Vec3& a, const Vec3& b) const
@@ -321,19 +446,7 @@ private:
         }
         raw.push_back(Vec3(a.x(), a.y(), z));
         std::reverse(raw.begin(), raw.end());
-        // 能直接看到的点之间拉直
-        std::vector<Vec3> out;
-        size_t i = 0;
-        while (i + 1 < raw.size())
-        {
-            size_t j = raw.size() - 1;
-            while (j > i + 1 && !map->clear(raw[i], raw[j], std::min(extra, 0.8 * extra + 0.2 * e)))
-            {
-                --j;
-            }
-            out.push_back(raw[j]);
-            i = j;
-        }
+        std::vector<Vec3> out = straighten(raw, e);
         if (std::abs(a.z() - z) > 0.3)
         {
             out.insert(out.begin(), Vec3(a.x(), a.y(), z));

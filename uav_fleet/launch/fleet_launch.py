@@ -43,14 +43,7 @@ def nodes(context):
             output="screen"
         ))
     if get("manager") == "true":
-        fleet = {"map_file": map_file}
-        if hasattr(site, "standoff"):
-            # 环抱队形的尺寸跟着线路走
-            fleet.update({"bracket.side": site.standoff, "bracket.gap": site.level_gap(),
-                          "bracket.top": float(site.tower_shape["height"]) + site.keep_live + 4.0,
-                          "bracket.look": site.look()})
-        else:
-            fleet.update({"height": site.height, "spacing": 1.2, "speed": 0.8, "shift_speed": 0.6, "tail": 1.0})
+        fleet = {"map_file": map_file, **site.fleet_params()}       # 队形的尺寸、高度跟着站点走
         out.append(Node(
             package="uav_fleet",
             executable="fleet_manager_node",
@@ -58,7 +51,7 @@ def nodes(context):
             output="screen"
         ))
     if get("rviz") == "true":
-        view = "line.rviz" if hasattr(site, "standoff") else "station.rviz"
+        view = "station.rviz" if site.indoor else "line.rviz"
         out.append(Node(package="rviz2", executable="rviz2", arguments=["-d", os.path.join(share, "rviz", view)], parameters=[sim_time], output="log"))
     return out
 

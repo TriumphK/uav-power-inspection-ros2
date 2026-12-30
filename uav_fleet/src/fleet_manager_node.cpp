@@ -5,6 +5,7 @@
 
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "std_msgs/msg/string.hpp"
 #include "uav_core/fleet_manager.hpp"
 #include "uav_core/map_loader.hpp"
 #include "uav_fleet/convert.hpp"
@@ -49,6 +50,20 @@ public:
         {
             map = uav_core::load_world_map(map_file);
         }
+        // 编队管理自己不避障，地图只用来画图
+        map_sub_ = this->create_subscription<std_msgs::msg::String>(
+            "/site/map", rclcpp::QoS(1).transient_local(),
+            [this](const std_msgs::msg::String::ConstSharedPtr msg)
+            {
+                try
+                {
+                    map = uav_core::parse_world_map(msg->data);
+                }
+                catch (const std::exception& e)
+                {
+                    RCLCPP_ERROR(this->get_logger(), "The new obstacle map is not used: %s", e.what());
+                }
+            });
 
         reference_pub_ =
             this->create_publisher<FormationReference>("/fleet/reference", rclcpp::SensorDataQoS().keep_last(1));
@@ -198,6 +213,7 @@ private:
     rclcpp::Publisher<FormationReference>::SharedPtr reference_pub_;
     rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
     rclcpp::Subscription<uav_interfaces::msg::UavState>::SharedPtr states_sub_;
+    rclcpp::Subscription<std_msgs::msg::String>::SharedPtr map_sub_;
     rclcpp::Service<FleetCommand>::SharedPtr command_srv_;
     rclcpp::TimerBase::SharedPtr timer_;
 };

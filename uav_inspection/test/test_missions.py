@@ -10,6 +10,8 @@ from geometry_msgs.msg import Point
 
 from uav_inspection.line_mission import LineMission
 from uav_inspection.room_mission import RoomMission
+from uav_inspection.solar_mission import SolarMission
+from uav_inspection.turbine_mission import Spot, TurbineMission, holes
 from uav_interfaces.msg import InspectionResult, UavState
 from uav_perception.thermal import NORMAL, NOTICE, SERIOUS, UNKNOWN
 from uav_sites import load_site
@@ -53,7 +55,7 @@ class Client:
                 self.flight.advance()
         return condition()
 
-    def fly_path(self, uav, points, rejoin=False):
+    def fly_path(self, uav, points, speed=0.0, rejoin=False, direct=False):
         self.flight, self.flights = Flight(points), self.flights + 1
         return self.flight
 
@@ -69,9 +71,16 @@ def bare(kind, site, uavs):
     m.node = SimpleNamespace(get_logger=lambda: SimpleNamespace(info=lambda text: None),
                              get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: InspectionResult().header.stamp)))
     m.publisher = SimpleNamespace(publish=lambda r: None)
+    m.summary, m.titles, m.scanning = [], {}, {}
     with open(os.path.join(get_package_share_directory('uav_perception'), 'config', 'thermal.yaml'), encoding='utf-8') as f:
         m.rules = yaml.safe_load(f)
     return m
+
+
+def at_pads(m):
+    """假的飞机停在各自的停机坪上空"""
+    pads = {p.name: p.position for p in m.site.pads}
+    m.at = lambda u: (pads[f'H{u}'][0], pads[f'H{u}'][1], 10.0)
 
 
 def result(area, item, task, level=NORMAL, value=24.0, close=False):
@@ -153,3 +162,149 @@ def test_share_out(uavs):
     plan = m.share_out()
     assert sorted(r.name for rooms in plan.values() for r in rooms) == sorted(r.name for r in m.site.rooms)
     assert all(plan[u] for u in m.uavs)
+
+
+# ---------- 光伏 ----------
+def module_result(m, item, kind, level, detail, close=False, text='扫描看的'):
+    r = result(item.split('-')[0], item, 'module', level, 78.0, close)
+    r.kind, r.detail, r.around, r.text = kind, [float(v) for v in detail], 52.0, text
+    return r
+
+
+@pytest.fixture
+def solar():
+    m = bare(SolarMission, 'solar_farm', [1, 2, 3])
+    m.irradiance, m.close_look, m.titles, m.viewer = 850.0, True, m.site.titles(), {}
+    m.seen, m.usual, m.first = set(m.site.modules), [52.0, 52.5, 51.5], {}
+    at_pads(m)
+    for item, kind, level, detail in (('1-1-D7', 'hot', SERIOUS, [26.0]), ('5-2-D9', 'diode', NOTICE, [7.0, 2, 3]), ('4-2-U', 'string', SERIOUS, [6.0]), ('5-1-U3', 'module', SERIOUS, [6.0])):
+        m.first[item] = module_result(m, item, kind, level, detail)
+    m.answers = {}
+    m.look = lambda uav, area, items, tasks, close=False, pitch=0.0: [m.answers.get(i) or module_result(m, i, m.first[i].kind, m.first[i].level, m.first[i].detail, True, '抵近看的') for i in items]
+    m.together = lambda jobs: [call(*args) for call, *args in jobs]
+    return m
+
+
+def finish_solar(m):
+    jobs = [r for r in m.first.values() if r.item in m.site.modules]
+    m.close_up(jobs)
+    for r in m.first.values():
+        if r.item not in m.site.modules:
+            m.conclude(r)
+    m.wrap_up()
+    items = [r.item for r in m.results]
+    assert len(set(items)) == len(items)            # 每一处只有一条结论
+    return {r.item: r for r in m.results}
+
+
+def test_solar_close_look(solar):
+    """有问题的都抵近看过；整串的不用；一次没看清的用扫描的结果；两次不一样以抵近的为准"""
+    solar.answers = {'5-2-D9': module_result(solar, '5-2-D9', '', UNKNOWN, []), '5-1-U3': module_result(solar, '5-1-U3', '', NORMAL, [], True, '没有看到问题')}
+    found = finish_solar(solar)
+    assert found['1-1-D7'].close and found['1-1-D7'].level == SERIOUS
+    assert not found['5-2-D9'].close and found['5-2-D9'].level == NOTICE
+    assert not found['4-2-U'].close
+    assert found['5-1-U3'].level == NORMAL and '远处看是' in found['5-1-U3'].text
+    assert all(found[t.id].level == NORMAL for t in solar.site.tables)
+
+
+def test_solar_power(solar):
+    """少发多少电：一整串、一整块、三分之二块"""
+    finish_solar(solar)
+    one = solar.site.output(850.0, 52.0)
+    lost = one * (solar.site.columns + 1 + 2.0 / 3.0)
+    assert f'{lost / 1000.0:.1f} kW' in solar.summary[1]
+    assert '31 块有问题' in solar.summary[0]
+
+
+def test_solar_not_seen(solar):
+    """没有看清的组件要写出来"""
+    solar.seen -= {'3-1-D1', '3-1-D2'}
+    found = finish_solar(solar)
+    assert found['3-1'].level == UNKNOWN and '3-1-D1、3-1-D2' in found['3-1'].text
+
+
+@pytest.mark.parametrize('uavs', [1, 2, 3, 5])
+def test_solar_share_out(solar, uavs):
+    solar.uavs = list(range(1, uavs + 1))
+    jobs = [module_result(solar, f'{r}-{t}-D{c}', 'hot', NOTICE, [12.0]) for r in range(1, 7) for t in (1, 2) for c in (3, 20)]
+    share = solar.share_out(jobs)
+    assert sorted(r.item for part in share.values() for r in part) == sorted(r.item for r in jobs)
+    assert len(share) == uavs and max(len(p) for p in share.values()) - min(len(p) for p in share.values()) <= 1
+
+
+# ---------- 风机 ----------
+def blade_result(blade_id, r, kind='erosion', place=0, view=45.0, area=300.0, length=0.5, position=(1.0, 2.0, 3.0), close=False):
+    m = result(blade_id, f'{blade_id}-{r:.1f}', 'blade', SERIOUS, area, close)
+    m.kind, m.confidence = kind, 0.9
+    m.detail = [float(place), r, 0.2, length, 0.1, area, 0.0, view, 1.1, 6.0]
+    m.position = Point(x=position[0], y=position[1], z=position[2])
+    return m
+
+
+@pytest.fixture
+def turbine():
+    m = bare(TurbineMission, 'wind_turbine', [1, 2, 3])
+    m.rules = m.load_rules('blade')
+    m.speed, m.close_look, m.titles, m.spots, m.jobs = 2.0, True, m.site.titles(), [], queue.Queue()
+    m.rotor = m.site.rotor(3.2, 1.1)
+    m.world = m.site.map(m.rotor)
+    m.legs = {b: m.site.legs(m.rotor, b, m.world) for b in m.site.blades}
+    at_pads(m)
+    m.answers = {}
+    m.look = lambda uav, area, items, tasks, close=False, pitch=0.0, state=(): m.answers.get(area, [])
+    m.together = lambda jobs: [call(*args) for call, *args in jobs]
+    return m
+
+
+def test_turbine_same_spot(turbine):
+    """同一处从两个方向都看到：算一处；离得远的算两处。抵近看没有的写成正常，没有看清的用远处的"""
+    m = turbine
+    p = [tuple(float(v) for v in m.rotor.at('A', r)) for r in (30.0, 20.0, 10.0)]
+    m.add(blade_result('A', 30.0, position=p[0]), False)
+    m.add(blade_result('A', 30.1, view=315.0, area=280.0, position=p[0]), False)
+    m.add(blade_result('A', 20.0, 'crack', 2, position=p[1]), False)
+    m.add(blade_result('B', 10.0, position=tuple(float(v) for v in m.rotor.at('B', 10.0))), False)
+    assert len(m.spots) == 3
+    m.answers = {'A': [blade_result('A', 30.0, area=560.0, view=0.0, position=p[0], close=True)], 'B': [result('B', 'B', 'blade', UNKNOWN)]}
+    m.share_spots()
+    m.wrap_up()
+    found = {r.item: r for r in m.results if r.item}
+    assert found['A-30.0'].close and found['A-30.0'].level == NORMAL + 3        # 560 cm2，危险
+    assert found['A-20.0'].level == NORMAL and '抵近看没有问题' in found['A-20.0'].text
+    assert found['B-10.0'].level == SERIOUS and not found['B-10.0'].close
+    whole = {r.area: r for r in m.results if not r.item}
+    assert set(whole) == {'A', 'B', 'C'} and all(r.level == NORMAL for r in whole.values())
+
+
+def test_turbine_missed(turbine):
+    """没看到的那一截要写出来"""
+    turbine.legs['C'][1].missed[:] = [(10.0, 14.5)]
+    turbine.wrap_up()
+    r = next(r for r in turbine.results if r.area == 'C')
+    assert r.level == UNKNOWN and '10.0 到 14.5' in r.text and '前缘' in r.text
+
+
+def test_turbine_pair_up(turbine):
+    """每片叶片一架，不重复"""
+    pairs = turbine.pair_up([1, 2, 3], ['A', 'B', 'C'])
+    assert sorted(pairs) == ['A', 'B', 'C'] and sorted(pairs.values()) == [1, 2, 3]
+    assert sorted(turbine.pair_up([1, 2], ['C'])) == ['C']
+
+
+def test_turbine_stand(turbine):
+    """抵近看站的地方离叶片、塔筒够远"""
+    m = turbine
+    for b in m.site.blades:
+        for r in (5.0, 15.0, 30.0, 37.0):
+            for place, view in ((0, 45.0), (1, 225.0), (2, 135.0), (3, 315.0)):
+                spot = blade_result(b, r, place=place, view=view, position=tuple(float(v) for v in m.rotor.at(b, r)))
+                from uav_perception.blade import unpack
+                where = m.stand(Spot(spot, unpack(spot, m.rules)))
+                assert where is not None and m.world.margin(where[0]) > 0.85
+
+
+def test_holes():
+    assert holes([(3.0, 20.0), (19.0, 38.5)], 3.8, 38.2) == []
+    assert holes([(3.0, 10.0), (14.0, 30.0)], 3.8, 38.2) == [(10.0, 14.0), (30.0, 38.2)]
+    assert holes([], 3.8, 38.2) == [(3.8, 38.2)]

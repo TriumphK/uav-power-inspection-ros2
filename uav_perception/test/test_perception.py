@@ -7,13 +7,25 @@ import pytest
 import yaml
 
 from uav_landing.markers import cabinet_label, enlarge
-from uav_perception import insulator, person, thermal
-from uav_perception.camera import Camera, yaw_rotation
+from uav_perception import blade, blade_painter, insulator, person, solar, thermal
+from uav_perception.camera import OPTICAL, Camera, pitch_rotation, yaw_rotation
+from uav_perception.inspector import Frame, Inspector
 from uav_perception.panel import PanelReader
 from uav_perception.string_painter import paint
+from uav_sites import load_site
 from uav_sites.panels import PANELS
 
 SHARE = os.path.join(os.path.dirname(__file__), '..')
+
+
+def site(name):
+    path = os.path.join(SHARE, '..', 'uav_sites', 'config', name + '.yaml')
+    if not os.path.isfile(path):
+        from ament_index_python.packages import get_package_share_directory
+        path = os.path.join(get_package_share_directory('uav_sites'), 'config', name + '.yaml')
+    return load_site(path)
+
+
 with open(os.path.join(SHARE, 'config', 'thermal.yaml'), encoding='utf-8') as f:
     RULES = yaml.safe_load(f)
 
@@ -27,6 +39,15 @@ def test_camera():
     assert depth[0] == pytest.approx(5.0) and depth[3] < 0.0
     ray = c.ray(*uv[1])
     assert ray[0] / ray[1] == pytest.approx(-1.0 / 5.0)
+
+
+def test_gimbal_camera():
+    """云台往下转 60 度：画面中间对着斜下方 60 度，镜头的位置不变"""
+    level = Camera.from_fov(480, 360, 1.0, [0.2, 0.0, -0.1]).place([0.0, 0.0, 10.0], yaw_rotation(0.3))
+    down = Camera.from_fov(480, 360, 1.0, [0.2, 0.0, -0.1]).place([0.0, 0.0, 10.0], yaw_rotation(0.3), math.radians(60.0))
+    assert down.t == pytest.approx(level.t)
+    ray = down.ray(240.0, 180.0)
+    assert math.degrees(math.asin(-ray[2])) == pytest.approx(60.0) and math.atan2(ray[1], ray[0]) == pytest.approx(0.3)
 
 
 # ---------- 测温 ----------
@@ -174,3 +195,163 @@ def test_person_locate():
     uv, _ = c.project([[4.0, 1.0, 0.0], [4.0, 1.0, 1.7]])
     box = (uv[0, 0] - 20.0, uv[1, 1], uv[0, 0] + 20.0, uv[0, 1])
     assert person.locate(c, box) == pytest.approx((4.0, 1.0), abs=0.1)
+
+
+# ---------- 光伏组件 ----------
+def paste(picture, density, camera, corners, color):
+    """把画好的一张平面（每米 density 个像素）按相机的位姿贴到图上。corners 是这张图左上、右上、右下、左下在 map 里的位置"""
+    h, w = picture.shape[:2]
+    uv, depth = camera.project(corners)
+    assert (depth > 0.5).all()
+    m = cv2.getPerspectiveTransform(np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float32) - 0.5, uv.astype(np.float32) - 0.5)
+    return cv2.warpPerspective(picture, m, (camera.width, camera.height), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_CONSTANT, borderValue=color)
+
+
+def table_pictures(s, hot=(), warm=(), stripes=(), dirt=()):
+    """一个支架的可见光（100 像素 / m）和温度（40 像素 / m）。正常的 50 度，边框凉一些"""
+    size = (s.table_width, s.slope)
+    color = np.full((int(size[1] * 100), int(size[0] * 100), 3), (120, 118, 112), np.uint8)
+    heat = np.full((int(size[1] * 40), int(size[0] * 40)), 30.0, np.float32)
+
+    def box(c, k, density, inset=0.0):
+        u0, v0, u1, v1 = s.cell_box(c, k)
+        return int((u0 + inset) * density), int((size[1] - v1 + inset) * density), int((u1 - inset) * density), int((size[1] - v0 - inset) * density)
+    for k in (0, 1):
+        for c in range(s.columns):
+            x0, y0, x1, y1 = box(c, k, 100)
+            color[y0:y1, x0:x1] = (205, 206, 206)
+            x0, y0, x1, y1 = box(c, k, 100, 0.03)
+            color[y0:y1, x0:x1] = (74, 44, 26)
+            for x in np.linspace(x0, x1, 7)[1:-1]:
+                cv2.line(color, (int(x), y0), (int(x), y1), (112, 88, 72), 1)
+            cv2.line(color, (x0, (y0 + y1) // 2), (x1, (y0 + y1) // 2), (190, 190, 190), 2)
+            x0, y0, x1, y1 = box(c, k, 40)
+            heat[y0:y1, x0:x1] = 43.0
+            x0, y0, x1, y1 = box(c, k, 40, 0.03)
+            heat[y0:y1, x0:x1] = 50.0 + (6.0 if (c, k) in warm else 0.0)
+            if (c, k) in stripes:
+                heat[y0:y1, x0:x0 + (x1 - x0) // 3] += 8.0
+            if (c, k) in hot:
+                heat[y0 + 30:y0 + 36, x0 + 14:x0 + 21] += 27.0
+            if (c, k) in dirt:
+                heat[y0 + 50:y0 + 62, x0 + 10:x0 + 22] += 14.0
+                x0, y0, x1, y1 = box(c, k, 100, 0.03)
+                cv2.ellipse(color, (x0 + 40, y0 + 140), (16, 14), 20, 0, 360, (196, 214, 222), -1)
+    return color, heat
+
+
+def table_frames(s, table, pictures, places, distance, rng):
+    """在这个支架前面几个地方各拍一组。定位、姿态有误差"""
+    color, heat = pictures
+    corners = [s.point(table, u, v) for u, v in ((0.0, s.slope), (s.table_width, s.slope), (s.table_width, 0.0), (0.0, 0.0))]
+    out = []
+    wrong = rng.normal(0.0, 0.10, 3)
+    for u, v in places:
+        t = np.array(s.point(table, u, v, distance))
+        r = yaw_rotation(math.pi / 2.0) @ pitch_rotation(s.gimbal) @ OPTICAL
+        real, guess = [], []
+        for w, h in ((480, 360), (320, 240)):
+            a, b = Camera.from_fov(w, h, 0.873), Camera.from_fov(w, h, 0.873)
+            a.t, a.r, b.t, b.r = t, r, t + wrong, r
+            real.append(a)
+            guess.append(b)
+        image = paste(color, 100, real[0], corners, (70, 110, 120)).astype(np.float32) + rng.normal(0.0, 2.0, (360, 480, 3))
+        celsius = np.round(paste(heat, 40, real[1], corners, 32.0) / 0.5) * 0.5
+        out.append(Frame(np.clip(image, 0, 255).astype(np.uint8), guess[0], celsius, guess[1]))
+    return out
+
+
+def test_solar_scan():
+    """边飞边看：几种问题都找得出来，类型也对，别的组件不误报；抵近看的结论一样"""
+    s = site('solar_farm')
+    t = s.table('2-1')
+    rng = np.random.default_rng(5)
+    pictures = table_pictures(s, hot=[(4, 0)], warm=[(9, 1)], stripes=[(15, 0)], dirt=[(20, 1)])
+    inspector = Inspector(s, SHARE)
+    scan = inspector.start_scan('module', ['2'])
+    for f in table_frames(s, t, pictures, [(u, 0.5 * s.slope) for u in np.arange(0.0, s.table_width, 1.0)], s.distance, rng):
+        assert scan.add(f) >= 0
+    found, seen = inspector.finish_scan(scan)
+    assert len(seen) == 2 * s.columns
+    assert {f.item: f.kind for f in found} == {'2-1-D5': 'hot', '2-1-U10': 'module', '2-1-D16': 'diode', '2-1-U21': 'cover'}
+    by = {f.item: f for f in found}
+    assert by['2-1-D5'].level == thermal.SERIOUS and by['2-1-D5'].value == pytest.approx(77.0, abs=2.0)
+    assert by['2-1-D16'].detail[1:] == (1,)          # 左边的三分之一
+    for name in ('2-1-D5', '2-1-D16', '2-1-U3'):
+        m = s.modules[name]
+        u0, v0, u1, v1 = s.cell_box(m.column, m.upper)
+        close = inspector.inspect(table_frames(s, t, pictures, [(0.5 * (u0 + u1), 0.5 * (v0 + v1))] * 2, s.closeup, rng), [name], ['module'])[0][0]
+        assert (close.kind, close.level) == ((by[name].kind, by[name].level) if name in by else ('', thermal.NORMAL)), close.text
+
+
+def test_solar_string():
+    """一整串都偏热：只报一条"""
+    s = site('solar_farm')
+    rng = np.random.default_rng(6)
+    pictures = table_pictures(s, warm=[(c, 1) for c in range(s.columns)])
+    inspector = Inspector(s, SHARE)
+    scan = inspector.start_scan('module', ['3-2'])
+    for f in table_frames(s, s.table('3-2'), pictures, [(u, 0.5 * s.slope) for u in np.arange(0.0, s.table_width, 1.0)], s.distance, rng):
+        scan.add(f)
+    found, _ = inspector.finish_scan(scan)
+    assert [(f.item, f.kind) for f in found] == [('3-2-U', 'string')]
+    lost = solar.lost_power(s, {'kind': 'string', 'parts': []}, 850.0, 50.0)
+    assert lost == pytest.approx(s.columns * s.output(850.0, 50.0))
+
+
+# ---------- 风机 ----------
+@pytest.mark.parametrize('yaw, azimuth', [(186.0, 65.0), (175.0, 49.0)])
+def test_find_rotor(yaw, azimuth):
+    """正面看一眼：叶片停在哪里算得准。风机自己报的差好几度，相机的位姿也有误差"""
+    s = site('wind_turbine')
+    rng = np.random.default_rng(int(yaw))
+    p, look = s.observe_point()
+    real, guess = Camera.from_fov(480, 360, 0.5), Camera.from_fov(480, 360, 0.5)
+    real.t, real.r = np.array(p), yaw_rotation(look + 0.01) @ OPTICAL
+    guess.t, guess.r = real.t + rng.normal(0.0, 0.05, 3), yaw_rotation(look + 0.01 + rng.normal(0.0, 0.008)) @ pitch_rotation(rng.normal(0.0, 0.006)) @ OPTICAL
+    sky = np.zeros((360, 480, 3), np.uint8)
+    sky[:180], sky[180:] = (235, 175, 128), (60, 110, 96)
+    outline = blade.Outline(s, Frame(sky, real))
+    shape = outline.draw(math.radians(yaw), math.radians(azimuth)).astype(np.float32)[..., None] / 255.0
+    image = np.clip(sky * (1.0 - shape) + 205.0 * shape + rng.normal(0.0, 2.0, sky.shape), 0, 255).astype(np.uint8)
+    rotor, sure = blade.find_rotor(s, Frame(image, guess))
+    truth = s.rotor(math.radians(yaw), math.radians(azimuth))
+    assert sure > 0.93
+    assert max(np.linalg.norm(rotor.at(b, s.radius) - truth.at(b, s.radius)) for b in s.blades) < 0.9
+
+
+def test_blade_rules():
+    """分级，两边各看到一半的合成一条，发出去再收回来还是原来的"""
+    with open(os.path.join(SHARE, 'config', 'blade.yaml'), encoding='utf-8') as f:
+        rules = yaml.safe_load(f)
+
+    def level(kind, length, area=0.0, across=False, place='suction'):
+        return blade.grade(kind, length, area, across, place, rules)
+    assert level('erosion', 5, 60) == thermal.NOTICE and level('erosion', 30, 300) == thermal.SERIOUS and level('erosion', 70, 800) == thermal.CRITICAL
+    assert level('crack', 8, place='trailing') == thermal.NOTICE and level('crack', 30, place='trailing') == thermal.SERIOUS
+    assert level('crack', 60, across=True) == thermal.CRITICAL and level('crack', 60) == thermal.SERIOUS and level('crack', 120) == thermal.CRITICAL
+    assert level('burn', 10, 80) == thermal.SERIOUS and level('oil', 200, 5000) == thermal.NOTICE
+    one = {'kind': 'erosion', 'blade': 'A', 'r': 30.0, 'x': 0.4, 'place': 'leading', 'length': 0.5, 'width': 0.08, 'area': 300.0, 'across': False, 'view': 45.0, 'slant': 1.2,
+           'position': [1.0, 2.0, 3.0], 'count': 5, 'confidence': 0.9}
+    both = blade.combine([one, dict(one, view=315.0, area=280.0, width=0.07)], rules)
+    assert both['area'] == pytest.approx(580.0) and both['level'] == thermal.CRITICAL and '前缘' in both['text']
+    assert blade.combine([one, dict(one, view=135.0, area=20.0)], rules)['area'] == pytest.approx(300.0)
+
+    class Message:
+        pass
+    m = Message()
+    m.kind, m.area, m.confidence, m.detail, m.position = 'erosion', 'A', 0.9, blade.pack(one), Message()
+    m.position.x, m.position.y, m.position.z = one['position']
+    back = blade.unpack(m, rules)
+    assert all(back[k] == pytest.approx(one[k]) if isinstance(one[k], float) else back[k] == one[k] for k in ('kind', 'blade', 'place', 'r', 'length', 'area', 'view', 'across'))
+
+
+def test_blade_painter():
+    """画出来的训练图：大小对得上，几种缺陷都有"""
+    rng = np.random.default_rng(3)
+    seen = set()
+    for _ in range(40):
+        picture, label = blade_painter.paint(rng, 192, 384)
+        assert picture.shape == (192, 384, 3) and label.shape == (48, 96)
+        seen |= set(np.unique(label).tolist())
+    assert {0, 1, 2, 3, 4, 5} <= seen

@@ -379,6 +379,36 @@ def finish_words(found, rules):
     return found
 
 
+NUMBERS = ('r', 'x', 'length', 'width', 'area', 'across', 'view', 'slant', 'count')
+
+
+def pack(found):
+    """一处缺陷 -> 一串数，放在 InspectionResult 的 detail 里发出去"""
+    return (list(PLACES).index(found['place']), *[float(found[k]) for k in NUMBERS])
+
+
+def unpack(result, rules):
+    """InspectionResult -> 一处缺陷"""
+    numbers = dict(zip(NUMBERS, result.detail[1:]))
+    p = result.position
+    found = {'kind': result.kind, 'blade': result.area, 'place': list(PLACES)[int(result.detail[0])], 'position': [p.x, p.y, p.z], 'confidence': result.confidence, **numbers}
+    found['across'] = bool(numbers['across'])
+    return finish_words(found, rules)
+
+
+def draw_rotor(site, frame, rotor):
+    """把认出来的叶片画在图上"""
+    picture = frame.color.copy()
+    for name in site.blades:
+        uv, depth = frame.camera.project([rotor.at(name, r) for r in np.linspace(site.root, site.radius, 40)])
+        points = [tuple(int(v) for v in p) for p, d in zip(uv, depth) if d > 1.0]
+        cv2.polylines(picture, [np.array(points, np.int32)], False, (0, 0, 255), 2, cv2.LINE_AA)
+        inside = [p for p in points if 20 < p[0] < picture.shape[1] - 20 and 20 < p[1] < picture.shape[0] - 20]
+        if inside:
+            cv2.putText(picture, name, (inside[-1][0] - 8, inside[-1][1] + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 200, 255), 2, cv2.LINE_AA)
+    return picture
+
+
 def grade(kind, length, area, across, place, rules):
     """按尺寸分级，长度 cm，面积 cm2"""
     if kind == 'oil':
@@ -390,20 +420,14 @@ def grade(kind, length, area, across, place, rules):
     return CRITICAL if value > limits['critical'] else SERIOUS if value > limits['serious'] else NOTICE
 
 
-def merge(findings, rules):
+def combine(same, rules):
     """
-        同一处缺陷从两个方向都看得到，合成一条，留看得最正的那次
+        同一处缺陷从几个方向都看到了，合成一条，留看得最正的那次
         ---前缘、后缘的缺陷绕过了边，两边各看到一半，宽度和面积加起来
     """
-    out = []
-    for f in sorted(findings, key=lambda k: (k['slant'] > 1.6, -k['area'])):
-        same = [k for k in out if k['blade'] == f['blade'] and np.linalg.norm(np.subtract(k['position'], f['position'])) < 0.30 + 0.5 * max(k['length'], f['length'])]
-        if not same:
-            out.append(dict(f))
-            continue
-        k = same[0]
-        both_sides = (k['view'] < 180.0) != (f['view'] < 180.0)
-        if both_sides and 'crack' not in (k['kind'], f['kind']) and k['place'] in ('leading', 'trailing') and not k.get('joined'):
-            k.update(area=k['area'] + f['area'], width=k['width'] + f['width'], length=max(k['length'], f['length']), joined=True)
-            finish_words(k, rules)
-    return sorted(out, key=lambda k: k['r'])
+    best = dict(min(same, key=lambda f: (f['slant'] > 1.6, -f['area'])))
+    others = [f for f in same if f['kind'] != 'crack' and (f['view'] < 180.0) != (best['view'] < 180.0)]
+    if best['kind'] != 'crack' and best['place'] in ('leading', 'trailing') and others:
+        other = max(others, key=lambda f: f['area'])
+        best.update(area=best['area'] + other['area'], width=best['width'] + other['width'], length=max(best['length'], other['length']))
+    return finish_words(best, rules)

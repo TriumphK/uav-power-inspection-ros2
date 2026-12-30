@@ -36,6 +36,7 @@ class SolarSite:
 
     kind = 'solar'
     indoor = False
+    camera = {'gimbal': True, 'front_fov': 0.873}       # 前面的相机装在云台上，往下正对着板面
 
     def __init__(self, data):
         self.name = data['name']
@@ -94,6 +95,7 @@ class SolarSite:
     def titles(self):
         out = {f'{r + 1}': f'第 {r + 1} 排' for r in range(self.rows)}
         for t in self.tables:
+            out[t.id] = f'第 {t.row} 排 {t.number} 号架'
             for name, words in STRING_NAMES.items():
                 out[f'{t.id}-{name}'] = f'第 {t.row} 排 {t.number} 号架{words}串'
         out.update({k: m.title for k, m in self.modules.items()})

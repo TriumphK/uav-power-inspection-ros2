@@ -24,6 +24,12 @@ def yaw_rotation(yaw):
     return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
 
+def pitch_rotation(pitch):
+    """低头 pitch rad，往下为正"""
+    c, s = math.cos(pitch), math.sin(pitch)
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+
+
 class Camera:
     """内参，加上拍照那一刻的位姿。mount 是相机在机体系里的位置"""
 
@@ -39,10 +45,10 @@ class Camera:
         f = 0.5 * width / math.tan(0.5 * fov)
         return cls(width, height, f, f, 0.5 * width, 0.5 * height, mount)
 
-    def place(self, position, body_rotation):
-        """机体在 map 里的位姿 -> 相机的位姿"""
+    def place(self, position, body_rotation, pitch=0.0):
+        """机体在 map 里的位姿 -> 相机的位姿。pitch 是云台相对机身往下转了多少，转轴正好过镜头，位置不变"""
         self.t = np.asarray(position, float) + body_rotation @ self.mount
-        self.r = body_rotation @ OPTICAL
+        self.r = body_rotation @ pitch_rotation(pitch) @ OPTICAL if pitch else body_rotation @ OPTICAL
         return self
 
     def project(self, points):

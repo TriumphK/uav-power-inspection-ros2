@@ -12,6 +12,11 @@ VIEWS = (135.0, 45.0, 315.0, 225.0)
 VIEW_NAMES = {135: '后缘、背风面', 45: '前缘、背风面', 315: '前缘、迎风面', 225: '后缘、迎风面'}
 
 
+def view_name(view):
+    """从这个方向看到的是哪两面"""
+    return VIEW_NAMES[min(VIEW_NAMES, key=lambda v: abs(math.remainder(v - view, 360.0)))]
+
+
 def unit(v):
     return v / np.linalg.norm(v)
 
@@ -105,6 +110,7 @@ class TurbineSite:
 
     kind = 'turbine'
     indoor = False
+    camera = {'gimbal': True, 'front_fov': 0.5}         # 前面的相机装在云台上，用长一点的镜头
 
     def __init__(self, data):
         self.name = data['name']
@@ -224,7 +230,7 @@ class TurbineSite:
 
     # ---------- 障碍物 ----------
     def map(self, rotor=None):
-        m = WorldMap(indoor=False, fence=self.data['fence'])
+        m = WorldMap(indoor=False, weave=True, fence=self.data['fence'])
         x, y = self.position
         n = 6
         for i in range(n):      # 塔筒上细下粗，分几段

@@ -157,6 +157,57 @@
     </sensor>
   </xacro:macro>
 
+  <!-- 会俯仰的云台，可见光和热像仪都装在转轴上，转的时候镜头的位置不变。插件在 uav_gz_plugins 里，机身怎么晃它都对着给定的角度
+       往前伸出来一点，往上看的时候才不会拍到桨 -->
+  <xacro:macro name="gimbal" params="uav x z mass rate front_fov thermal_fov">
+    <link name="gimbal_link">
+      <pose>${x} 0 ${z} 0 0 0</pose>
+      <inertial>
+        <mass>${mass}</mass>
+        <inertia>
+          <ixx>${mass * 0.0011}</ixx><iyy>${mass * 0.0008}</iyy><izz>${mass * 0.0011}</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <gravity>true</gravity>
+      <visual name="body">
+        <pose>-0.012 0 0 0 0 0</pose>
+        <geometry><box><size>0.045 0.085 0.045</size></box></geometry>
+        <xacro:paint r="0.12" g="0.12" b="0.13"/>
+      </visual>
+      <visual name="lens">
+        <pose>0.012 0.02 0 0 1.5708 0</pose>
+        <geometry><cylinder><radius>0.014</radius><length>0.012</length></cylinder></geometry>
+        <xacro:paint r="0.05" g="0.1" b="0.3" shine="0.9"/>
+      </visual>
+      <visual name="thermal_lens">
+        <pose>0.012 -0.02 0 0 1.5708 0</pose>
+        <geometry><cylinder><radius>0.011</radius><length>0.012</length></cylinder></geometry>
+        <xacro:paint r="0.45" g="0.25" b="0.1" shine="0.9"/>
+      </visual>
+      <xacro:camera name="front" uav="${uav}" pose="0 0.02 0 0 0 0" width="480" height="360" fov="${front_fov}" rate="${rate}"/>
+      <xacro:thermal_camera uav="${uav}" pose="0 -0.02 0 0 0 0" width="320" height="240" fov="${thermal_fov}" rate="${rate}"/>
+    </link>
+    <joint name="gimbal_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>gimbal_link</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit>
+          <lower>-0.95</lower>
+          <upper>1.70</upper>
+        </limit>
+      </axis>
+    </joint>
+    <plugin filename="uav_gimbal_system" name="uav_gz_plugins::GimbalSystem">
+      <joint>gimbal_joint</joint>
+      <link>base_link</link>
+      <speed>1.5</speed>
+      <lower>-0.90</lower>
+      <upper>1.65</upper>
+    </plugin>
+  </xacro:macro>
+
   <!-- 单位颜色的外形 -->
   <xacro:macro name="paint" params="r g b a:=1 shine:=0.2">
     <material>

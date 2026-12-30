@@ -3,7 +3,7 @@
 <package format="3">
   <name>uav_inspection</name>
   <version>0.1.0</version>
-  <description>巡检任务：编队巡线、供电小室按房间巡检，写报告</description>
+  <description>巡检任务：编队巡线、供电小室按房间巡检、编队扫光伏方阵、一架一片看风机叶片，写报告</description>
   <maintainer email="1327935436@qq.com">zk</maintainer>
   <license>GPL-3.0-only</license>
 
@@ -12,6 +12,7 @@
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>uav_fleet</exec_depend>
   <exec_depend>uav_interfaces</exec_depend>

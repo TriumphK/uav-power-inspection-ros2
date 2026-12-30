@@ -3,7 +3,7 @@
 <package format="3">
   <name>uav_perception</name>
   <version>0.1.0</version>
-  <description>机载识别：测温、机柜状态、人员、绝缘子，都在 CPU 上算</description>
+  <description>机载识别：测温、机柜状态、人员、绝缘子、光伏组件、风机叶片，都在 CPU 上算</description>
   <maintainer email="1327935436@qq.com">zk</maintainer>
   <license>GPL-3.0-only</license>
 
@@ -15,6 +15,7 @@
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-yaml</exec_depend>

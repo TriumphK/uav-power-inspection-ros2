@@ -9,6 +9,8 @@ ament_python_install_package(uav_inspection)
 install(PROGRAMS
   scripts/line_inspection.py
   scripts/room_inspection.py
+  scripts/solar_inspection.py
+  scripts/turbine_inspection.py
   scripts/score_report.py
   DESTINATION lib/${PROJECT_NAME})
 
