@@ -235,8 +235,8 @@ def part_heat(celsius, camera, faces, shrink, holes=(), usual=False):
 
 
 def judge_part(kind, hot, others, ambient, rules):
-    """和别的舱同一块地方比。返回 (等级, 说明)"""
-    if len(others) < 2:
+    """和别的舱同一块地方比。返回 (等级, 说明)。电池舱有很多个，至少要有两个能比；一体舱没有几台，有一台也行"""
+    if len(others) < (2 if kind in ('skin', 'cooling') else 1):
         return UNKNOWN, f'{hot:.1f} 度，没有别的可以比'
     normal = float(np.median(others))
     if kind == 'cooling':

@@ -274,7 +274,7 @@ class StorageMission(Mission):
         """全部看完，温度互相比，写险情、人、没有去看的"""
         values = {k: r.value for k, r in self.heat.items() if r.level != UNKNOWN}
         for k, r in self.heat.items():
-            if r.level != UNKNOWN:
+            if r.level != UNKNOWN and k in self.site.parts:
                 others = [values[o] for o in self.site.like(k) if o in values]
                 r.level, r.text = storage.judge_part(self.site.parts[k].kind, r.value, others, self.ambient, self.storage_rules)
             self.conclude(r)
@@ -311,13 +311,15 @@ class StorageMission(Mission):
     def outcome(self):
         """盯着看的结果，一句话"""
         d = self.danger
+        near = [r.value for k, r in self.heat.items() if self.site.parts[k].unit == d['unit'] and r.level != UNKNOWN and r.kind == 'skin'] if self.heat else []
+        first = f'近处看到外面最热 {max(near):.0f} 度。' if near else ''
         if not d['looks']:
-            return '没有盯着看成，要请人马上去看着。'
+            return first + '没有盯着看成，要请人马上去看着。'
         times, hot, smoke = [k[0] for k in d['looks']], [k[1] for k in d['looks']], sum(k[2] for k in d['looks'])
         rate, seen = storage.trend(times, hot), [v for v in hot if v == v]
-        words = f'在远处盯了 {times[-1] - times[0]:.0f} s，看了 {len(times)} 次，' + (f'{smoke} 次有烟' if smoke else '没有再看到烟')
+        words = first + f'在远处盯了 {times[-1] - times[0]:.0f} s，看了 {len(times)} 次，' + (f'{smoke} 次有烟' if smoke else '没有再看到烟')
         if seen:
-            words += f'，外面最热 {max(seen):.0f} 度'
+            words += f'，从那边看最热 {max(seen):.0f} 度'
         if rate == rate:
             words += f'，每分钟升 {rate:.1f} 度，还在升' if rate >= self.storage_rules['trend']['rising'] else '，没有再升'
         return words + '。' + ('近处看到了、远处没有看到，警戒范围没有撤，要请人核对。' if not smoke and d['why'] == '在冒烟' else '')

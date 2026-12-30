@@ -133,6 +133,28 @@ TEST(Route, HomeFromBehind)
     EXPECT_LT(length(a, way), 140.0);
 }
 
+// 储能站冒烟以后加的警戒范围：一根从地面到围栏顶上的大柱子，不能从上面过，要绕着走
+TEST(Route, AroundTheDanger)
+{
+    WorldMap m;
+    m.weave = true;
+    m.fence.lo = Vec3(-32.0, -18.0, 0.0);
+    m.fence.hi = Vec3(78.0, 62.0, 40.0);
+    Capsule c;
+    c.a = Vec3(56.0, 32.0, -20.0);
+    c.b = Vec3(56.0, 32.0, 60.0);
+    c.radius = 24.0;
+    c.keep = 0.5;
+    m.capsules.push_back(c);
+    RoutePlanner r(&m);
+    const Vec3 a(29.5, 38.5, 8.0), b(52.5, 1.5, 8.0);
+    EXPECT_FALSE(m.clear(a, b, 0.0));
+    const auto way = r.route(a, b);
+    ASSERT_FALSE(way.empty());
+    EXPECT_GT(least_margin(m, a, way), 0.2);
+    EXPECT_LT(length(a, way), 1.5 * (b - a).norm());
+}
+
 // 飞行中换地图：文字读得进来，写得不对会报错，不会悄悄用一张空的
 TEST(Map, Parse)
 {
