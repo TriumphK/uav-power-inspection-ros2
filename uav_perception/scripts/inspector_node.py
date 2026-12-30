@@ -234,14 +234,14 @@ class InspectorNode(Node):
             return stamp, self.to_frame(f, pose, t), len(f.data) + (len(t.data) if t else 0)
         return None
 
-    def take(self, need_thermal, pitch=0.0, timeout=8.0):
+    def take(self, need_thermal, pitch=0.0, shots=2, timeout=8.0):
         """等停稳以后拍几组，一组是时间最接近的一张可见光、一张红外"""
         frames, used, raw = [], set(), 0
         wall = time.monotonic()
         while self.newest() is None and time.monotonic() - wall < 10.0 and rclpy.ok():
             time.sleep(0.02)
         start = now = self.newest()
-        while now is not None and len(frames) < self.shots and now - start < timeout and time.monotonic() - wall < 120.0 and rclpy.ok():
+        while now is not None and len(frames) < shots and now - start < timeout and time.monotonic() - wall < 120.0 and rclpy.ok():
             self.point(pitch)
             time.sleep(0.02)
             now = self.newest()
@@ -254,7 +254,7 @@ class InspectorNode(Node):
                     continue        # 还在动，不要
                 frames.append(self.to_frame(f, pose, t))
                 raw += len(f.data) + (len(t.data) if t else 0)
-                if len(frames) >= self.shots:
+                if len(frames) >= shots:
                     break
         return frames, raw
 
@@ -280,7 +280,8 @@ class InspectorNode(Node):
         try:
             self.drop_job()
             need_thermal = any(t in THERMAL for t in request.tasks)
-            frames, response.raw_bytes = self.take(need_thermal, request.pitch)
+            shots = max(3, self.shots) if 'blade' in request.tasks else self.shots         # 看叶片要三张里有两张看到才算
+            frames, response.raw_bytes = self.take(need_thermal, request.pitch, shots)
             response.images = len(frames) * (2 if need_thermal else 1)
             if not frames:
                 response.message = '没有拍到图：相机没有图像，或者一直没有停稳' + ('、云台没有转到' if self.gimbal else '')

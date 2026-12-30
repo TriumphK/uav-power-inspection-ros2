@@ -218,7 +218,7 @@ class Inspector:
             self.surface = blade.BladeNet(self.model('blade.onnx'))
         rules = self.rules('blade')
         if close:
-            rules.update(rules['close'])
+            rules['looks'] = rules['close_looks']
         offsets = {items[0]: state[2:6]} if len(state) >= 6 else None
         return blade.BladeScan(self.site, self.site.rotor(state[0], state[1], offsets), items[0], self.surface, rules)
 

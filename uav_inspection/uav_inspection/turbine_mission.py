@@ -209,15 +209,18 @@ class TurbineMission(Mission):
         """抵近看站在哪里：前缘的缺陷绕过了边，从正前方看两边都看得到；别的从看得最正的方向。返回 (位置, 朝向, 云台, Rotor)"""
         best = min(spot.found, key=lambda f: f['slant'])
         view = 0.0 if best['place'] == 'leading' else best['view']
+        second = None
         for extra in (0.0, 1.0, 2.0, 3.5):
-            for turn in (0.0, -15.0, 15.0, -30.0, 30.0):
+            for turn in (0.0, -15.0, 15.0, -30.0, 30.0, -45.0, 45.0):
                 rotor = self.better(best['blade'], view + turn)
                 r, front, along = best['local']
                 side = front * math.sin(math.radians(view + turn)) - along * math.cos(math.radians(view + turn))
                 p, yaw, pitch = self.site.view_of(rotor, best['blade'], r, view + turn, self.site.closeup + extra, side)
                 if self.world.margin(p) > 0.85:
-                    return p, yaw, pitch, rotor
-        return None
+                    if not self.site.tower_behind(p, rotor.place(best['blade'], best['local']), 1.5):
+                        return p, yaw, pitch, rotor
+                    second = second or (p, yaw, pitch, rotor)       # 后面是塔筒，边看不清：实在没有别的地方才站这里
+        return second
 
     def look_close(self, uav, spots):
         places = [(s, self.stand(s)) for s in spots]
@@ -234,7 +237,8 @@ class TurbineMission(Mission):
                 return              # 没有看清，用远处看的结果
             near = [(r, self.unpack(r, rotor)) for r in results]
             near = [k for k in near if spot.same(k[1])]
-            spot.close = max(near, key=lambda k: k[1]['area']) if near else (None, None)
+            kinds = {f['kind'] for f in spot.found}
+            spot.close = max(near, key=lambda k: (k[1]['kind'] in kinds, k[1]['area'])) if near else (None, None)
         self.tour(uav, [(p, yaw) for _, (p, yaw, _, _) in places], act)
 
     # ---------- 收尾 ----------

@@ -279,6 +279,16 @@ class TurbineSite:
         yaw, pitch = rotor.look(blade, view)
         return [float(v) for v in rotor.at(blade, r, view, distance, max(-0.9, min(0.9, side)))], yaw, pitch
 
+    def tower_behind(self, eye, point, gap):
+        """从 eye 看叶片上的 point，塔筒是不是正好在它后面（视线离塔筒的表面不到 gap 米）。颜色一样，叶片的边就看不清了"""
+        a, d = np.asarray(eye, float), np.asarray(point, float) - np.asarray(eye, float)
+        flat = d[:2] / max(1e-6, np.linalg.norm(d[:2]))
+        to = np.array(self.position) - a[:2]
+        ahead = float(to @ flat)
+        z = a[2] + d[2] * ahead / max(1e-6, np.linalg.norm(d[:2]))
+        off = abs(float(to[0] * flat[1] - to[1] * flat[0]))
+        return ahead > np.linalg.norm(d[:2]) and z < self.tower_height + self.nacelle[2] and off < self.tower_radius[0] + gap
+
     def fleet_params(self):
         return {'spacing': 6.0, 'height': self.hub_height, 'shift_speed': 2.5}
 
