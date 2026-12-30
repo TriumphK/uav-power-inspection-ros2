@@ -61,11 +61,16 @@ if what == 'solar':
     for k in 'ab':
         until(lambda: any(S[u].mode == UavState.TASK and still(u) and S[u].position.z < 7 for u in S)); u = next(u for u in S if S[u].mode == UavState.TASK and still(u) and S[u].position.z < 7); p = G[u]; look((p.x - 3.4, p.y - 2.2, p.z + 1.3), (p.x + 1.2, p.y + 2.6, p.z - 1.7)); grab('solar_close_' + k, 3.5); time.sleep(8)
 if what == 'turbine':
-    look((-12, -62, 24), (72, 0, 58)); grab('turbine_world', 8); near_ = {}
-    fast = lambda u: S[u].mode == UavState.TASK and math.sqrt(S[u].velocity.x ** 2 + S[u].velocity.y ** 2 + S[u].velocity.z ** 2) > 1.4 and math.dist(at(u), (71, 0, 65)) < 45
-    look((16, -30, 86), (74, 3, 62)); until(lambda: sum(fast(u) for u in S) >= 3, 1500); time.sleep(5); grab('turbine_mission_0a', 0)
-    for k in range(3):
-        u = max(G, key=lambda u: G[u].z); follow(f'uav{u}', -2.2, .9, .8); grab(f'turbine_near_{k}a', 3); grab(f'turbine_near_{k}b', 2)
-        look((16, -30, 86), (74, 3, 62)); time.sleep(12); until(lambda: sum(fast(u) for u in S) >= 3); time.sleep(4); grab(f'turbine_mission_{k + 1}a', 0)
+    from uav_sites import load_site; from ament_index_python.packages import get_package_share_directory
+    site = load_site(get_package_share_directory('uav_sites') + '/config/wind_turbine.yaml'); rot = site.rotor(math.radians(185), math.radians(64)); hub = rot.hub
+    p3 = lambda u: np.array([G[u].x, G[u].y, G[u].z]); v3 = lambda u: math.sqrt(S[u].velocity.x ** 2 + S[u].velocity.y ** 2 + S[u].velocity.z ** 2)
+    skin = lambda p: min((rot.at(b, r) for b in site.blades for r in np.linspace(2, 38.5, 74)), key=lambda q: math.dist(p, q))
+    look((-12, -62, 24), (72, 0, 58)); grab('turbine_world', 8)
+    look((36, -32, 82), (73, 3, 63))
+    for k in range(5): until(lambda: all(S[u].mode == UavState.TASK and v3(u) > 1.4 and G[u].x < 70 and math.dist(p3(u), hub) < 28 for u in S), 300); grab(f'turbine_mission_{k}', 0); time.sleep(3)
+    for k in range(6):
+        near_ = lambda u: S[u].mode == UavState.TASK and v3(u) < .2 and math.dist(p3(u), skin(p3(u))) < 7.4
+        if not until(lambda: any(near_(u) for u in S), 300): break
+        u = next(u for u in S if near_(u)); p = p3(u); q = skin(p); d = (q - p) / math.dist(p, q); s = np.cross(d, (0, 0, 1)); s /= np.linalg.norm(s); eye = p - 2.3 * d + 1.0 * s * (1 if k % 2 else -1) + np.array([0, 0, .7]); look(tuple(eye), tuple(q)); grab(f'turbine_close_{k}', 1.5); time.sleep(4)
 if what == 'rviz': time.sleep(25); grab('rviz_vee', 0, False); subprocess.run(['ros2', 'run', 'uav_fleet', 'uavctl.py', 'pattern', 'cross']); time.sleep(12); grab('rviz_cross', 0, False)
 os._exit(0)

@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        args: ['--steps 9000 --seed 31 --weight 1 2 3 2 1.5', '--steps 9000 --seed 32', '--steps 13000 --seed 33']
+        args: ['--steps 9000 --seed 41', '--steps 9000 --seed 42', '--steps 13000 --seed 43', '--steps 13000 --seed 44 --weight 1 2 3 2 1.5']
     steps:
       - uses: actions/checkout@v5
       - name: deps
