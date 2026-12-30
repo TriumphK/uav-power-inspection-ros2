@@ -1,5 +1,3 @@
-[{"name": "风机 1 架", "run": "scan", "env": "KIND=turbine UAVS=1 IMGS=20"},
- {"name": "风机 3 架", "run": "scan", "env": "KIND=turbine UAVS=3 IMGS=20"},
- {"name": "风机 5 架，风 5 m/s", "run": "scan", "env": "KIND=turbine UAVS=5 IMGS=20 SIMARGS='wind:=5.0 wind_yaw:=0.8'"},
- {"name": "风机 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=turbine UAVS=3 IMGS=20 SIMARGS='flight:=px4'"},
- {"name": "单元测试", "run": "test", "env": ""}]
+[{"name": "馈线 3 架", "run": "scan", "env": "KIND=feeder UAVS=3 IMGS=24"},
+ {"name": "变电站 3 架", "run": "scan", "env": "KIND=yard UAVS=3 IMGS=30"},
+ {"name": "储能站看一眼", "run": "peek", "env": "WORLD=storage SITE=storage_station SPOTS='62.5,25.5,8/135/36 29.7,41.6,11/-20/18 42.5,14.5,8/-45/36 9.5,38.5,8/-45/36'"}]
