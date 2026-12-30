@@ -1,7 +1,7 @@
 ## yard_inspection_launch.py
 变电站巡检：启动编队、降落标识识别、机载识别、巡检任务，看完返航、写报告。
 
-![按间隔分开看](../../doc/images/yard_mission.jpg)
+![看一排设备](../../doc/images/yard_mission.jpg)
 
 ### 运行
 
@@ -19,7 +19,7 @@ ros2 launch uav_inspection yard_inspection_launch.py uavs:=3 ambient:=22.0
 4. 有问题的、没看清的，换到另一边再看一次；两次说法不一样时听第二次的，报告里写明白。刀闸两次都看得不大清楚、但是看出来的角度一样，也算看清了
 5. 返航，写报告
 
-长焦拍到的表，还有看刀闸时拉正的图：
+上面是长焦拍到的 SF6 压力、泄漏电流、油温、油位；下面是看刀闸时拉正的三相，中间那一相没有合到位：
 
 ![读表和看刀闸](../../doc/images/yard_close.jpg)
 

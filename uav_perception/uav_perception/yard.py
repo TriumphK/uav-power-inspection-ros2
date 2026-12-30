@@ -205,19 +205,21 @@ def read_meter(image, camera, meter, scale, rules):
 
 
 def read_lamp(image, camera, read, site, breaker):
-    """开关的分合指示牌：红的是合，绿的是分。它和压力表隔多远是知道的，从找到的表盘算过去。返回 ('closed'、'open' 或者 '', 把握)"""
+    """开关的分合指示牌：红的是合，绿的是分。它和压力表隔多远是知道的，从找到的表盘算过去。返回 ('closed'、'open' 或者 '', 把握, 拉正的图)"""
     if read['center'] is None:
-        return '', 0.0
+        return '', 0.0, None
     meter = site.meters[f'{breaker}-sf6']
     right, up = dial_axes(meter)
-    part = flatten(image, camera, read['center'] + np.subtract(site.lamp(breaker), meter.center), right, up, 0.032, DOTS)
-    if part is None:
-        return '', 0.0
+    wide = flatten(image, camera, read['center'] + np.subtract(site.lamp(breaker), meter.center), right, up, 0.10, DOTS)
+    if wide is None:
+        return '', 0.0, None
+    k = int(round(0.068 * DOTS))
+    part = wide[k:-k, k:-k]                 # 只看牌子中间那一块
     b, g, r = [part[..., k].astype(np.float32) for k in range(3)]
     red, green = float(((r > 1.6 * g) & (r > 1.6 * b) & (r > 40)).mean()), float(((g > 1.25 * r) & (g > 1.25 * b) & (g > 40)).mean())
     if max(red, green) < 0.35:
-        return '', 0.0
-    return ('closed' if red > green else 'open'), abs(red - green)
+        return '', 0.0, wide
+    return ('closed' if red > green else 'open'), abs(red - green), wide
 
 
 # ---------- 刀闸 ----------

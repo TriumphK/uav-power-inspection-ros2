@@ -29,9 +29,9 @@
 | --- | --- |
 | ![三架并排扫光伏](doc/images/solar_mission.jpg) | ![三架各看一片叶片](doc/images/turbine_mission.jpg) |
 
-| 台风后沿馈线勘察 | 变电站按间隔分工 | 储能站冒烟，在上风侧盯着 |
+| 台风后抵近看倒了的杆子 | 变电站里看一排设备 | 储能站冒烟，在上风侧盯着 |
 | --- | --- | --- |
-| ![台风后沿馈线勘察](doc/images/feeder_mission.jpg) | ![变电站按间隔分工](doc/images/yard_mission.jpg) | ![储能站冒烟，在上风侧盯着](doc/images/storage_mission.jpg) |
+| ![台风后抵近看倒了的杆子](doc/images/feeder_mission.jpg) | ![变电站里看一排设备](doc/images/yard_mission.jpg) | ![储能站冒烟，在上风侧盯着](doc/images/storage_mission.jpg) |
 
 ### 环境
 - Ubuntu 24.04

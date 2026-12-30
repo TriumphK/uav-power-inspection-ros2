@@ -1,7 +1,7 @@
 ## feeder_inspection_launch.py
 台风后勘察一条馈线：启动编队、降落标识识别、机载识别、勘察任务，看完返航、写报告。报告最前面是**哪几段现在就能送电、剩下的先修哪一段**。
 
-![沿线勘察](../../doc/images/feeder_mission.jpg)
+![抵近看倒了的杆子](../../doc/images/feeder_mission.jpg)
 
 ### 运行
 

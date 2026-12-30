@@ -267,9 +267,10 @@ class Inspector:
             out.append(Finding(item, 'meter', UNKNOWN, unit=scale['unit'], text='表盘没有拍清楚' if read['offset'] else '没有找到表盘', confidence=0.0, position=tuple(m.center), picture=read['picture'],
                                kind=m.kind, detail=read['offset'] or ()))
         if lamp:
-            state, sure = yard.read_lamp(frame.color, frame.camera, read, self.site, m.device)
+            state, sure, plate = yard.read_lamp(frame.color, frame.camera, read, self.site, m.device)
             words = {'closed': '合着', 'open': '分着', '': '没有看清指示牌'}[state]
-            out.append(Finding(m.device, 'switch', NORMAL if state else UNKNOWN, text=words, confidence=sure, position=tuple(self.site.lamp(m.device)), picture=read['picture'], kind=state))
+            out.append(Finding(m.device, 'switch', NORMAL if state else UNKNOWN, text=words, confidence=sure, position=tuple(self.site.lamp(m.device)),
+                               picture=read['picture'] if plate is None else cv2.resize(plate, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC), kind=state))
         return out
 
     def switch(self, frames, items):

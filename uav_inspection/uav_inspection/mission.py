@@ -181,7 +181,7 @@ class Mission:
         if not flight.done:
             flight.cancel()
         if not (flight.done and flight.success):
-            self.say(f'uav{uav} 没有飞到：{flight.message or "超时"}')
+            self.say(f'uav{uav} 先停下' if flight.message == '取消了' else f'uav{uav} 没有飞到：{flight.message or "超时"}')
         return flight.done and flight.success
 
     def tour(self, uav, stops, act, speed=0.0, hold=9.0, **options):
