@@ -1,0 +1,9 @@
+# 绝缘子缺几片、烧几片算多严重。下面的数是自己定的，换成本单位的规程
+missing:
+  notice: 1
+  serious: 2
+  critical: 4
+burnt:
+  notice: 1
+  serious: 3
+  critical: 6
