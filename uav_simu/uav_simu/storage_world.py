@@ -25,7 +25,7 @@ class StorageWorld(WorldMaker):
         self.add_ground([1, 1, 1], 24.0, self.save_image('grass.png', self.grass([0.37, 0.42, 0.27])), center=(31.0, 20.0))
         self.add_trees()
         self.add_land()
-        self.truth.update(heat={}, open=[], smoke=None, people=[])
+        self.truth.update(usual=self.usual, heat={}, open=[], smoke=None, people=[])
         self.door_front = self.save_image('door.png', door_picture())
         self.fans = self.save_image('fans.png', fan_picture())
         for u in site.units.values():

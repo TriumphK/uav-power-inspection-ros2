@@ -22,7 +22,7 @@ def site(name):
     return load_site(path)
 
 
-@pytest.mark.parametrize('name', ['line_220kv', 'power_station', 'solar_farm', 'wind_turbine'])
+@pytest.mark.parametrize('name', ['line_220kv', 'power_station', 'solar_farm', 'wind_turbine', 'feeder_10kv', 'substation_110kv', 'storage_station'])
 def test_world(name, tmp_path):
     """场景文件是合法的 XML，用到的网格、贴图都在，名字不重复"""
     path, _ = make_world(site(name), os.path.join(HERE, '..', 'config', name + '_scene.yaml'), str(tmp_path), os.path.join(HERE, '..', 'meshes'), wind=3.0)
@@ -39,7 +39,7 @@ def test_world(name, tmp_path):
             assert len(set(inside)) == len(inside)
     assert float(world.find('wind/linear_velocity').text.split()[0]) == pytest.approx(3.0)
     truth = yaml.safe_load((tmp_path / 'truth.yaml').read_text(encoding='utf-8'))
-    assert {'strings', 'cabinets', 'faults', 'blades'} & set(truth)
+    assert {'strings', 'cabinets', 'faults', 'blades', 'damage', 'joints', 'heat'} & set(truth)
 
 
 def test_meshes():
@@ -110,3 +110,26 @@ def test_gimbal_model():
     assert {k.get('name') for k in links['gimbal_link'].iter('sensor')} == {'front_camera', 'thermal_camera'}
     assert float(next(k for k in links['gimbal_link'].iter('sensor') if k.get('name') == 'front_camera').find('camera/horizontal_fov').text) == pytest.approx(0.5)
     assert any(p.get('filename') == 'uav_gimbal_system' for p in root.iter('plugin'))
+
+
+def test_zoom_model():
+    """看表要长焦：装在同一个云台上，不装的时候没有这个相机"""
+    pytest.importorskip('xacro')
+    pytest.importorskip('ament_index_python')
+    from uav_simu.gz_setup import drone_model
+    root = ElementTree.fromstring(drone_model('x500', 'uav1', [0.0, 0.0, 0.3, 0.0], 'gz', gimbal='true', front_fov=0.873, zoom_fov=0.12))
+    head = next(k for k in root.findall('link') if k.get('name') == 'gimbal_link')
+    zoom = next(k for k in head.iter('sensor') if k.get('name') == 'zoom_camera')
+    assert float(zoom.find('camera/horizontal_fov').text) == pytest.approx(0.12)
+    assert sum(float(m.text) for m in root.iter('mass')) == pytest.approx(2.18, abs=1e-6)
+
+
+def test_smoke_puff():
+    """烟团：法向朝外，没有破洞"""
+    from uav_simu.storage_world import puff_mesh
+    m = puff_mesh(1)
+    p, n, f = np.array(m.points), np.array(m.normals), np.array(m.faces)
+    g = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]])
+    good = np.linalg.norm(g, axis=1) > 1e-9
+    assert good.mean() > 0.95 and ((g * n[f].mean(1)).sum(1)[good] > 0.0).all()
+    assert 0.4 < np.linalg.norm(p, axis=1).min() and np.linalg.norm(p, axis=1).max() < 1.4

@@ -16,7 +16,7 @@ def site(name):
     return load_site(os.path.join(CONFIG, name))
 
 
-@pytest.mark.parametrize('name', ['line_220kv.yaml', 'power_station.yaml', 'solar_farm.yaml', 'wind_turbine.yaml'])
+@pytest.mark.parametrize('name', ['line_220kv.yaml', 'power_station.yaml', 'solar_farm.yaml', 'wind_turbine.yaml', 'feeder_10kv.yaml', 'substation_110kv.yaml', 'storage_station.yaml'])
 def test_pads(name):
     """停机坪不能和障碍物太近"""
     s = site(name)
@@ -24,7 +24,7 @@ def test_pads(name):
     assert len(s.pads) >= 4
     for p in s.pads:
         assert m.margin([p.position[0], p.position[1], 1.0]) > 0.3
-    assert isinstance(s.fleet_params(), dict) and set(s.camera) == {'gimbal', 'front_fov'}
+    assert isinstance(s.fleet_params(), dict) and {'gimbal', 'front_fov'} <= set(s.camera) <= {'gimbal', 'front_fov', 'zoom_fov'}
 
 
 @pytest.mark.parametrize('uavs', [2, 3, 4, 5])
@@ -193,6 +193,107 @@ def test_turbine_before_look():
         assert m.margin(list(rotor.hub + 0.7 * s.radius * (math.cos(a) * rotor.w + math.sin(a) * rotor.q))) < 0.0
     look = rotor.hub - p
     assert math.atan2(look[1], look[0]) == pytest.approx(yaw, abs=0.02)
+
+
+# ---------- 馈线 ----------
+@pytest.mark.parametrize('uavs', [1, 2, 3, 4, 5])
+def test_feeder_legs(uavs):
+    """每一基、每一档都有人看；飞的地方离导线够远；相机看得到前面的杆子"""
+    s = site('feeder_10kv.yaml')
+    m = s.map()
+    legs = s.legs(uavs)
+    assert len(legs) >= uavs and {n for leg in legs for n in leg} == set(s.poles)
+    spans = {f'{a}-{b}' for leg in legs for a, b in zip(leg, leg[1:])}
+    assert spans == set(s.spans)
+    for leg in legs:
+        for way in (leg, leg[::-1]):
+            points, pitch = s.path(way)
+            for (a, _), (b, _) in zip(points, points[1:]):
+                assert min(m.margin([a[k] + (b[k] - a[k]) * t / 10.0 for k in range(3)]) for t in range(11)) > 1.0
+            assert 0.3 < pitch < 1.2
+    for item in (*s.poles, *s.spans):
+        for turn in (-45.0, 45.0, 135.0, 225.0):
+            p, yaw, pitch = s.view_of(item, turn)
+            x, y, z = s.middle(item)
+            assert m.margin(p) > 0.5
+            assert math.atan2(y - p[1], x - p[0]) == pytest.approx(yaw, abs=1e-6)
+            assert math.atan2(p[2] - z, math.hypot(x - p[0], y - p[1])) == pytest.approx(pitch, abs=1e-6)
+
+
+def test_feeder_zones():
+    """按开关分段：每一基只在一段里，每一段都接得回电源"""
+    s = site('feeder_10kv.yaml')
+    zones = s.zones()
+    names = [n for part in zones.values() for n in part]
+    assert sorted(names) == sorted(s.poles) and s.users(names) == sum(p.users for p in s.poles.values())
+    for z in zones:
+        chain, up = [z], s.parent(z)
+        while up:
+            chain.append(up)
+            up = s.parent(up)
+        assert chain[-1] == 'K1' and len(set(chain)) == len(chain)
+    assert s.zone_of('K5-K6') == s.zone_of('K5') != s.zone_of('K6')      # 开关在 K6 上，进 K6 的那一档还算上一段
+
+
+# ---------- 变电站 ----------
+def test_yard_stops():
+    """每处接头、每组刀闸、每块表都有人看；站的地方离带电的够远，相机正对着要看的东西；换个地方再看也够远"""
+    s = site('substation_110kv.yaml')
+    m = s.map()
+    seen = []
+    for bay in s.bays:
+        for stop in s.stops(bay):
+            seen += [(i, t) for i in stop.items for t in stop.tasks if t != 'lamp']
+            for k in (stop, s.elsewhere(stop), s.elsewhere(stop, 0.7), s.elsewhere(stop, -1.4)):
+                assert m.margin(k.position) > 0.7
+                d = [k.target[i] - k.position[i] for i in range(3)]
+                assert math.atan2(d[1], d[0]) == pytest.approx(k.yaw, abs=1e-6) and math.atan2(-d[2], math.hypot(d[0], d[1])) == pytest.approx(k.pitch, abs=1e-6)
+    want = [(j, 'temperature') for j in s.joints] + [(j.id, 'switch') for j in s.joints.values() if s.devices[j.device].kind == 'switch'] + [(i, 'meter') for i in s.meters]
+    assert sorted(seen) == sorted(want)
+
+
+def test_yard_numbers():
+    s = site('substation_110kv.yaml')
+    assert s.expected['131'] == 'closed' and s.expected['132'] == 'open' and s.expected['1321'] == 'closed'
+    assert s.level_at(20.0) == pytest.approx(4.0) and s.level_at(60.0) > s.level_at(20.0)
+    assert s.leak_at_first('F102-B-leak') == pytest.approx(0.70)
+    assert sorted(s.three('TA131-B')) == ['TA131-A', 'TA131-C']
+
+
+# ---------- 储能站 ----------
+def test_storage_stops():
+    """每个舱看两眼，每一块地方、每一扇门都看得到；飞的地方离舱够远"""
+    s = site('storage_station.yaml')
+    m = s.map()
+    for u in s.units:
+        parts, doors = set(), set()
+        for stop in s.stops(u):
+            assert m.margin(stop.position) > 0.8
+            a, b = s.seen_from(u, stop.position)
+            parts |= set(a)
+            doors |= set(b)
+        assert parts == set(s.units[u].parts) and doors == set(s.units[u].doors)
+    assert min(m.margin([x, y, s.patrol['height']]) for x in range(2, 60, 2) for y in range(0, 40, 2)) > 0.5         # 在这个高度上，舱顶上面随便飞
+    assert len(s.like('A1-cooling')) == 11 and set(s.like('P1-inverter')) == {'P2-inverter', 'P3-inverter'}
+
+
+@pytest.mark.parametrize('unit, toward', [('B6', 0.0), ('A1', 2.0), ('P2', -1.5), ('B3', None)])
+def test_storage_danger(unit, toward):
+    """出了险情：退出去的路不往舱跟前凑；盯着看的地方在上风侧、看得到、在警戒范围外面；停机坪都在外面"""
+    s = site('storage_station.yaml')
+    away, center = float(s.danger['away']), s.middle(unit)
+    for stop in [k for u in s.near(unit, away) for k in s.stops(u)]:
+        p, q = stop.position, s.way_out(unit, stop.position, toward, away + 2.0)
+        assert s.distance(unit, q) >= away + 1.9 or q == p
+        least = min(s.distance(unit, [p[k] + (q[k] - p[k]) * t / 40.0 for k in range(3)]) for t in range(41))
+        assert least > min(s.distance(unit, p), away) - 1.0
+    world = s.with_danger(unit, s.map())
+    stop = s.watch_point(unit, toward, world)
+    assert world.margin(stop.position) > 0.5 and s.visible(unit, stop.position) > 0.7
+    if toward is not None:
+        assert (stop.position[0] - center[0]) * math.cos(toward) + (stop.position[1] - center[1]) * math.sin(toward) < 0.0
+    assert world.weave and world.margin([center[0], center[1], 39.0]) < 0.0
+    assert all(world.margin([p.position[0], p.position[1], 1.0]) > 0.3 for p in s.pads)
 
 
 def test_map_file(tmp_path):

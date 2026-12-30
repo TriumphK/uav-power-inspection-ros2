@@ -9,7 +9,7 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 
 from uav_inspection.report import TASK_TITLES
-from uav_perception import blade, feeder, yard
+from uav_perception import blade, feeder, storage, yard
 from uav_perception.thermal import CRITICAL, LEVEL_TITLES, NORMAL, UNKNOWN, judge_clamp
 from uav_sites import load_site
 from uav_sites.panels import PANELS, differences
@@ -252,6 +252,72 @@ def score_yard(report, truth, site):
     return notes, missed + wrong + other + unseen
 
 
+def score_storage(report, truth, site):
+    """储能站：每一块地方的温度、每一面的门、每个舱有没有烟；险情看认对了舱没有、都退出去了没有；警戒范围里没有去看的另外数"""
+    with open(os.path.join(get_package_share_directory('uav_perception'), 'config', 'storage.yaml'), encoding='utf-8') as f:
+        rules = yaml.safe_load(f)
+    want, heat = {}, truth['heat']
+    fire = truth['smoke']['unit'] if truth.get('smoke') else None
+    for part, p in site.parts.items():
+        value = heat.get(part, truth['usual'].get(p.kind))
+        if part.endswith('-west'):
+            value = truth['usual']['skin']
+        level = storage.judge_part(p.kind, value, [heat.get(o, truth['usual'].get(site.parts[o].kind)) for o in site.like(part)], truth['ambient'], rules)[0]
+        want[part, 'temperature'] = (level, f'{value} 度', value)
+    for u in site.units.values():
+        for side in dict.fromkeys(site.doors[d].side for d in u.doors):
+            opened = [d.rsplit('-', 1)[1] for d in truth['open'] if d.startswith(f'{u.id}-{side}-')]
+            want[f'{u.id}-{side}', 'door'] = (1 if opened else NORMAL, f'第 {"、".join(opened)} 扇开着' if opened else '都关着', None)
+        want[u.id, 'smoke'] = (CRITICAL if u.id == fire else NORMAL, '在冒烟' if u.id == fire else '没有烟', None)
+    got = {(r['item'], r['task']): r for r in report['results']}
+    notes, errors = [], []
+    bad = found = missed = wrong = other = unseen = fenced = 0
+    away = float(site.danger['away'])
+    for key, (level, words, value) in want.items():
+        r, title = got.get(key), f'{key[0]} {TASK_TITLES[key[1]]}'
+        unit = key[0].split('-')[0]
+        bad += level != NORMAL
+        if r is None or r['level'] == UNKNOWN:
+            if fire and unit != fire and site.distance(fire, site.middle(unit)) < away + 9.0:
+                fenced += 1                 # 离冒烟的舱太近，本来就不该过去
+                bad -= level != NORMAL
+            elif unit == fire and key[1] != 'smoke':
+                fenced += 1
+                bad -= level != NORMAL
+            else:
+                unseen += 1
+                notes.append(f'没看成 {title}：{r["text"] if r else "报告里没有"}（实际：{words}）')
+            continue
+        if value is not None:
+            errors.append(abs(r['value'] - value))
+        if level != NORMAL and r['level'] != NORMAL:
+            found += 1
+        missed += level != NORMAL and r['level'] == NORMAL
+        wrong += level == NORMAL and r['level'] != NORMAL
+        other += level != NORMAL and r['level'] not in (NORMAL, level)
+        if r['level'] != level:
+            notes.append(f'{"漏报" if r["level"] == NORMAL else "误报" if level == NORMAL else "等级不对"} {title}：报告“{r["text"]}”，{LEVEL_TITLES[r["level"]]}；实际 {words}，{LEVEL_TITLES[level]}')
+    print(f'{report["site"]}：{len(want)} 项，其中 {fenced} 项离冒烟的舱太近、没有过去看；有问题的 {bad} 处报出 {found} 处，漏 {missed} 处，误报 {wrong} 处，等级不对 {other} 处，没看成 {unseen} 项；用时 {report["seconds"]:.0f} s')
+    if errors:
+        print(f'测温误差：平均 {sum(errors) / len(errors):.2f} 度，最大 {max(errors):.2f} 度')
+    fail = missed + wrong + other + unseen
+    seen = [r['detail'] for r in report['results'] if r['task'] == 'person']
+    real = [p for p in truth['people']]
+    match = [p for p in real if any(math.dist(p, d[:2]) < 2.0 for d in seen)]
+    extra = [d for d in seen if all(math.dist(p, d[:2]) >= 2.0 for p in real)]
+    print(f'人：真的有 {len(real)} 个，看到 {len(match)} 个，多报 {len(extra)} 个')
+    notes += [f'没看到 ({p[0]:.0f}, {p[1]:.0f}) 的人' for p in real if p not in match] + [f'多报的人在 ({d[0]:.0f}, {d[1]:.0f})' for d in extra]
+    fail += len(extra) + len(real) - len(match)
+    r = got.get((fire, 'smoke')) if fire else None
+    if r is not None and r['level'] == CRITICAL and len(r['detail']) >= 7:
+        first, out, closest, looks, smoke, hot, rate = [v if v is not None else float('nan') for v in r['detail'][:7]]
+        print(f'险情：起飞后 {first:.0f} s 发现，{out:.0f} s 以后都在 {away:.0f} m 以外，后来最近到过 {closest:.1f} m；在远处看了 {looks:.0f} 次，{smoke:.0f} 次有烟，最热 {hot:.0f} 度')
+        if not closest >= away - 0.5:
+            notes.append(f'退出去以后又靠近到 {closest:.1f} m')
+            fail += 1
+    return notes, fail
+
+
 def main():
     parser = argparse.ArgumentParser(description='仿真里给巡检报告打分')
     parser.add_argument('report')
@@ -263,7 +329,7 @@ def main():
     with open(args.truth, encoding='utf-8') as f:
         truth = yaml.safe_load(f)
     site = load_site(args.site)
-    notes, bad = {'solar': score_modules, 'turbine': score_blades, 'feeder': score_feeder, 'yard': score_yard}.get(site.kind, score_items)(report, truth, site)
+    notes, bad = {'solar': score_modules, 'turbine': score_blades, 'feeder': score_feeder, 'yard': score_yard, 'storage': score_storage}.get(site.kind, score_items)(report, truth, site)
     for n in notes:
         print('  ' + n)
     return 0 if bad == 0 else 1

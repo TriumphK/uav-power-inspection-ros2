@@ -12,7 +12,7 @@ from uav_perception.thermal import LEVEL_TITLES, NORMAL, UNKNOWN
     ---先写有问题的，再按杆塔或者房间把每一项都列出来
 """
 
-TASK_TITLES = {'temperature': '测温', 'cabinet': '机柜状态', 'person': '人员', 'insulator': '绝缘子', 'module': '光伏组件', 'rotor': '停机角度', 'blade': '叶片', 'feeder': '杆子、导线', 'switch': '分合位置', 'meter': '读表'}
+TASK_TITLES = {'temperature': '测温', 'cabinet': '机柜状态', 'person': '人员', 'insulator': '绝缘子', 'module': '光伏组件', 'rotor': '停机角度', 'blade': '叶片', 'feeder': '杆子、导线', 'switch': '分合位置', 'meter': '读表', 'door': '舱门', 'smoke': '冒烟', 'cabin': '巡检'}
 
 
 def number(value):

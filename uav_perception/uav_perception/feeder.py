@@ -305,7 +305,7 @@ class FeederScan:
     def finish(self, least=None):
         """返回 (有问题的, 看清楚了的)。看清楚了的里有杆号，也有档的编号（每一小段都看到了才算）"""
         least = least or self.rules['looks']
-        out, seen, down = [], [], set()
+        out, seen, down, leans = [], [], set(), {}
         for name, looks in self.looks.items():
             if len(looks.eyes) < least:
                 continue
@@ -314,6 +314,8 @@ class FeederScan:
                 seen.append(name)
             if found['kind'] in ('fallen', 'broken', 'missing'):
                 down.add(name)
+            if found['kind'] == 'lean':
+                leans[name] = np.array(found['top'][:2])
             if found['kind']:
                 p = self.site.base(name)
                 out.append(dict(found, position=[p[0], p[1], 0.0]))
@@ -321,8 +323,14 @@ class FeederScan:
             parts = {i: np.mean(v, 0) for i, v in self.wires.get(s.id, {}).items() if len(v) >= least}
             if len(parts) >= len(self.places[s.id]) - 1:        # 紧挨着杆子的一小段会被横担挡住，少一段不要紧
                 seen.append(s.id)
-            out += self.judge_span(s, parts, down)
+            out += self.judge_span(s, parts, down, self.pulled(s, leans))
         return out, seen
+
+    def pulled(self, span, leans):
+        """两头的杆子歪了，导线跟着往旁边偏：每一小段大约偏了几米"""
+        a = self.heading[span.id]
+        side = [abs(float(leans[n] @ (-math.sin(a), math.cos(a)))) if n in leans else 0.0 for n in (span.a, span.b)]
+        return [side[0] * (1.0 - at / span.length) + side[1] * at / span.length for _, at in self.places[span.id]]
 
     def close(self, item):
         """抵近看的结论：一定有一条，没有问题的 kind 空着；没有拍到就是空的"""
@@ -337,9 +345,14 @@ class FeederScan:
         good = {'item': item, 'kind': '', 'level': NORMAL, 'at': at, 'position': self.site.middle(item), 'chance': float(min(v[WIRES] for v in parts.values())), 'part': min(parts), 'text': '三根线都在，上面没有东西'}
         return self.judge_span(span, parts, set()) or [good]
 
-    def judge_span(self, span, parts, down):
-        """一档：先看有没有树、有没有挂东西，再看线少没少"""
-        out, places, limit = [], self.places[span.id], self.rules['chance']
+    def judge_span(self, span, parts, down, pulled=None):
+        """
+            一档：先看有没有树、有没有挂东西，再看线少没少
+            ---down 是倒了、断了的杆子：线已经落地了，原来的位置上看到的树多半是背后的，要很有把握才算
+            ---pulled 是每一小段偏了几米：偏得多的，线已经快出小图了，少不少看不准，不拿来判断断线
+        """
+        fallen = span.a in down or span.b in down
+        out, places, limit = [], self.places[span.id], max(self.rules['chance'], self.rules['sure']) if fallen else self.rules['chance']
         blocked = set()
         for kind, k in (('tree', WIRES + 1), ('sheet', WIRES + 2)):
             hit = [i for i, v in sorted(parts.items()) if v[k] > limit]
@@ -350,9 +363,9 @@ class FeederScan:
                 blocked.update(range(group[0] - 1, group[-1] + 2))
                 out.append({'item': span.id, 'kind': kind, 'level': CRITICAL if kind == 'tree' else SERIOUS, 'at': at, 'position': places[best][0], 'chance': float(parts[best][k]),
                             'part': best, 'count': 0.0, 'text': f'{TITLES[kind]}，离 {span.a} 杆约 {at:.0f} m'})
-        if span.a in down or span.b in down:
+        if fallen:
             return out                  # 杆子倒了，线跟着落地，在杆子那一条里说
-        few = [i for i, v in sorted(parts.items()) if i not in blocked and v[WIRES] < limit]
+        few = [i for i, v in sorted(parts.items()) if i not in blocked and v[WIRES] < limit and (pulled is None or pulled[i] < self.rules['pulled'])]
         for group in runs(few):
             if len(group) < min(self.rules['gap'], len(places)):
                 continue
