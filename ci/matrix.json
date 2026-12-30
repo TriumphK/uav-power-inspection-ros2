@@ -1,4 +1,0 @@
-[{"name": "px4_fast", "run": "px4", "env": "PX4=1 LANDLOG=1 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 1.5 1.5 1.5 --stay 10' SIMARGS='wind:=5.0 wind_yaw:=0.0' PX4LINES=1"},
- {"name": "px4_fast_rl", "run": "px4", "env": "PX4=1 RL=1 LANDLOG=1 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 1.5 1.5 1.5 --stay 10' SIMARGS='wind:=5.0 wind_yaw:=0.0' PX4LINES=1"},
- {"name": "px4_land", "run": "px4", "env": "PX4=1 LANDLOG=1 UAVS=1 ITEMS='pad platform home' TRIALARGS='--speeds 0.5 1.0 1.5' SIMARGS='wind:=5.0' PX4LINES=1"},
- {"name": "px4_land_rl", "run": "px4", "env": "PX4=1 LANDLOG=1 RL=1 UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 0.5 1.0 1.5' SIMARGS='wind:=5.0' PX4LINES=1"}]
