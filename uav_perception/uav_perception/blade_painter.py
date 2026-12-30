@@ -114,6 +114,27 @@ def blob(rng, h, w, center, size, rough, cell):
     return 1.0 - (rho + rough * edge)
 
 
+def trickles(rng, h, w, center, wide, long):
+    """油往下淌：好多条细流叠在一起，中间连成一片，两头散开。返回盖住了多少，0 到 1"""
+    out = np.zeros((h, w), np.float32)
+    y = np.arange(h, dtype=np.float32)[:, None]
+    lean, bend = rng.uniform(-0.14, 0.14), rng.uniform(-8.0, 8.0)
+    x0, x1 = max(0, int(center[0] - 2 * wide - 60)), min(w, int(center[0] + 2 * wide + 60))
+    if x1 - x0 < 2:
+        return out
+    x = np.arange(x0, x1, dtype=np.float32)[None, :]
+    clear = np.ones((h, x1 - x0), np.float32)
+    for _ in range(int(rng.integers(4, 15))):
+        a, b = center[1] - long * rng.uniform(0.3, 1.0), center[1] + long * rng.uniform(0.3, 1.0)
+        thick, soft = rng.uniform(1.0, max(1.5, 0.35 * wide)), rng.uniform(8.0, 50.0)
+        t = (y - center[1]) / long
+        off = np.abs(x - center[0] - rng.normal(0.0, 0.4 * wide) - lean * (y - center[1]) - bend * t * t)
+        ends = np.clip(np.minimum(y - a, b - y) / soft, 0.0, 1.0)
+        clear *= 1.0 - rng.uniform(0.5, 1.0) * ends * np.clip(1.5 - off / (thick * (0.4 + 0.6 * ends)), 0.0, 1.0)
+    out[:, x0:x1] = 1.0 - clear
+    return out
+
+
 def crack_line(rng, start, angle, length, bend):
     """一条弯弯折折的线，可能有分叉"""
     n = max(4, int(length / rng.uniform(3, 9)))
@@ -265,10 +286,13 @@ def paint(rng, h=384, w=384, clean=0.4):
                 label[k > 0.12] = BURN
                 here = k > 0.12
             else:
-                size = (rng.uniform(8, max(9, min(45, 0.4 * room))), rng.uniform(60, 330))
-                k = blob(rng, h, w, (rng.uniform(l, r), cy), size, 0.5, rng.uniform(6, 20))
-                streak = cv2.resize(rng.random((int(h / rng.uniform(40, 120)) + 2, int(w / rng.uniform(2.5, 7)) + 2)).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC)
-                a = np.clip(1.3 * k + 0.9 * (streak - 0.45), 0, 1) * rng.uniform(0.35, 0.85)
+                size = (rng.uniform(6, max(7, min(45, 0.4 * room))), rng.uniform(60, 330))
+                if rng.random() < 0.6:
+                    a = trickles(rng, h, w, (rng.uniform(l, r), cy), *size) * rng.uniform(0.35, 0.9)
+                else:                   # 斑斑驳驳的一片
+                    k = blob(rng, h, w, (rng.uniform(l, r), cy), size, 0.5, rng.uniform(6, 20))
+                    streak = cv2.resize(rng.random((int(h / rng.uniform(40, 120)) + 2, int(w / rng.uniform(2.5, 7)) + 2)).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC)
+                    a = np.clip(1.3 * k + 0.9 * (streak - 0.45), 0, 1) * rng.uniform(0.35, 0.85)
                 color = np.array([rng.uniform(15, 70), rng.uniform(40, 95), rng.uniform(60, 125)], np.float32) * light
                 skin = skin * (1 - a[..., None]) + color * a[..., None]
                 here = (a > 0.25) & (label == CLEAN)
@@ -292,10 +316,10 @@ def paint(rng, h=384, w=384, clean=0.4):
         return mask.astype(np.float32).reshape(gh, STRIDE, gw, STRIDE).mean((1, 3))
     body = share(inside)
     grid = np.where(body >= 0.5, CLEAN, SKIP).astype(np.uint8)
-    for kind in (OIL, EROSION, BURN):
-        k = share((label == kind) & inside)
-        grid[(k > 0.12) & (k < 0.45) & (grid != SKIP)] = SKIP
-        grid[(k >= 0.45) & (body >= 0.5)] = kind
+    for kind in (OIL, EROSION, BURN):   # 盖住一半左右的不算分，这样圈出来的大小不偏大也不偏小
+        k = share((label == kind) & inside) / np.maximum(body, 0.5)
+        grid[(k > 0.35) & (k < 0.6) & (grid != SKIP)] = SKIP
+        grid[(k >= 0.6) & (body >= 0.5)] = kind
     k = share((line > 0) & inside)
     grid[(k > 0) & (k < 0.10) & (grid != EROSION) & (grid != BURN)] = SKIP
     grid[(k >= 0.10) & (body >= 0.5) & (grid != EROSION) & (grid != BURN)] = CRACK
