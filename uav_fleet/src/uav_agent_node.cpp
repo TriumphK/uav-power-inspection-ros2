@@ -9,6 +9,7 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "std_msgs/msg/string.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "uav_core/map_loader.hpp"
 #include "uav_core/mlp_guidance.hpp"
@@ -26,6 +27,7 @@ using GoalHandle = rclcpp_action::ServerGoalHandle<FlyPath>;
     单机状态机，每架无人机一个，跑在它自己的机载电脑上
     ---听编队的目标，也听单独的命令（command 服务）和任务（fly_path 动作）
     ---算出来的目标先避碰，再发给飞控（autopilot/setpoint）
+    ---障碍物会变的地方（风机叶片停在哪里，到了跟前才看得准），飞行中发 /site/map 换一张新地图
     ---算法在 uav_core/uav_agent.hpp，这里只收发消息
 */
 class UavAgentNode: public rclcpp::Node
@@ -69,6 +71,12 @@ public:
             agent->map = map.get();
             RCLCPP_INFO(this->get_logger(), "Obstacle map: %zu lines, %zu boxes, %s.", map->capsules.size(),
                         map->boxes.size(), map->indoor ? "indoor" : "outdoor");
+        }
+        if (map)
+        {
+            map_sub_ = this->create_subscription<std_msgs::msg::String>(
+                "/site/map", rclcpp::QoS(1).transient_local(),
+                [this](const std_msgs::msg::String::ConstSharedPtr msg) { on_map(msg->data); });
         }
         const std::string site_file = this->declare_parameter("site_file", std::string());
         if (!site_file.empty())
@@ -130,6 +138,22 @@ public:
     }
 
 private:
+    void on_map(const std::string& text)
+    {
+        try
+        {
+            auto next = std::make_unique<uav_core::WorldMap>(uav_core::parse_world_map(text));
+            agent->map = next.get();
+            map = std::move(next);
+            RCLCPP_INFO(this->get_logger(), "%s: new obstacle map, %zu lines, %zu boxes.", name.c_str(),
+                        map->capsules.size(), map->boxes.size());
+        }
+        catch (const std::exception& e)
+        {
+            RCLCPP_ERROR(this->get_logger(), "The new obstacle map is not used: %s", e.what());
+        }
+    }
+
     void on_odom(const nav_msgs::msg::Odometry& msg)
     {
         input.odom = uav_autopilot::to_odom(msg);
@@ -317,6 +341,7 @@ private:
     rclcpp::Subscription<uav_interfaces::msg::UavState>::SharedPtr states_sub_;
     rclcpp::Subscription<uav_interfaces::msg::LandingPad>::SharedPtr pad_sub_;
     rclcpp::Subscription<uav_interfaces::msg::PadDetection>::SharedPtr detection_sub_;
+    rclcpp::Subscription<std_msgs::msg::String>::SharedPtr map_sub_;
     rclcpp::Service<UavCommand>::SharedPtr command_srv_;
     rclcpp_action::Server<FlyPath>::SharedPtr path_server_;
     rclcpp::TimerBase::SharedPtr timer_;

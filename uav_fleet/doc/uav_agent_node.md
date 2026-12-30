@@ -48,5 +48,6 @@ launch 还会给：`id` 几号机、`site_file` 站点、`map_file` 障碍物地
 | `/fleet/states` | 收、发 | 每架的状态，每秒 25 次 |
 | `/fleet/reference` | 收 | 编队的目标 |
 | `/pads` | 收 | 会走的平台的位置 |
+| `/site/map` | 收 | `std_msgs/msg/String`，新的障碍物地图，格式和 `map_file` 一样。飞行中收到就换，读不出来就接着用旧的 |
 | `command` | 服务 | 单独指挥，见 [UavCommand](../../uav_interfaces/srv/UavCommand.srv) |
 | `fly_path` | 动作 | 飞一段，见 [FlyPath](../../uav_interfaces/action/FlyPath.action) |

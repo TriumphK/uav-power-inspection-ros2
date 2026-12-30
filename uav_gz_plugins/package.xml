@@ -3,7 +3,7 @@
 <package format="3">
   <name>uav_gz_plugins</name>
   <version>0.1.0</version>
-  <description>Gazebo 插件：内置飞控，不装 PX4 时用它</description>
+  <description>Gazebo 插件：内置飞控，不装 PX4 时用它；会增稳的云台</description>
   <maintainer email="1327935436@qq.com">zk</maintainer>
   <license>GPL-3.0-only</license>
 

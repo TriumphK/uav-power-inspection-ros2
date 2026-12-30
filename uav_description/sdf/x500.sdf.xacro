@@ -2,6 +2,7 @@
 <!--
   x500：PX4 官方仿真用的机型（Holybro X500 V2），轴距 500 mm。室外巡线用
   质量、惯量、电机的参数取自 PX4-gazebo-models 的 x500，加了可见光、红外和向下的相机，一共 2.18 kg
+  gimbal:=true 时前面两个相机装在会俯仰的云台上，看光伏板、风机叶片用；总重、重心、转动惯量都不变
   外形的网格由官方的网格减面得到，BSD-3，见 meshes/LICENSE
 -->
 <sdf version="1.9" xmlns:xacro="http://www.ros.org/wiki/xacro">
@@ -13,10 +14,18 @@
   <xacro:arg name="altitude" default="0"/>
   <xacro:arg name="camera_rate" default="4"/>
   <xacro:arg name="down_rate" default="15"/>
+  <xacro:arg name="gimbal" default="false"/>
+  <xacro:arg name="front_fov" default="0.873"/>
   <xacro:include filename="parts.xacro"/>
 
   <xacro:property name="mesh" value="package://uav_description/meshes"/>
   <xacro:property name="arm" value="0.174"/>
+  <xacro:property name="gimbal" value="$(arg gimbal)"/>
+  <!-- 云台多重，装在哪里。机身的重心往后、往上挪一点，转动惯量减掉云台的那一份，整机的重心和转动惯量就都和原来一样 -->
+  <xacro:property name="head" value="${0.12 if gimbal else 0.0}"/>
+  <xacro:property name="head_x" value="0.22"/>
+  <xacro:property name="head_z" value="-0.06"/>
+  <xacro:property name="share" value="${head + head * head / (2.116 - head)}"/>
 
   <xacro:macro name="motor_visual" params="x y i">
     <visual name="motor_${i}">
@@ -47,9 +56,12 @@
     <self_collide>false</self_collide>
     <link name="base_link">
       <inertial>
-        <mass>2.116</mass>
+        <pose>${-head * head_x / (2.116 - head)} 0 ${-head * head_z / (2.116 - head)} 0 0 0</pose>
+        <mass>${2.116 - head}</mass>
         <inertia>
-          <ixx>0.0217</ixx><iyy>0.0217</iyy><izz>0.0398</izz>
+          <ixx>${0.0217 - share * head_z * head_z}</ixx>
+          <iyy>${0.0217 - share * (head_x * head_x + head_z * head_z)}</iyy>
+          <izz>${0.0398 - share * head_x * head_x}</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -62,22 +74,31 @@
       <xacro:motor_visual i="1" x="${-arm}" y="${arm}"/>
       <xacro:motor_visual i="2" x="${arm}" y="${arm}"/>
       <xacro:motor_visual i="3" x="${-arm}" y="${-arm}"/>
-      <!-- 相机：前面两个平着看，下面一个往下看 -->
-      <visual name="payload">
-        <pose>0.13 0 -0.035 0 0 0</pose>
-        <geometry><box><size>0.05 0.09 0.045</size></box></geometry>
-        <xacro:paint r="0.12" g="0.12" b="0.13"/>
-      </visual>
-      <visual name="lens">
-        <pose>0.158 0.02 -0.035 0 1.5708 0</pose>
-        <geometry><cylinder><radius>0.014</radius><length>0.012</length></cylinder></geometry>
-        <xacro:paint r="0.05" g="0.1" b="0.3" shine="0.9"/>
-      </visual>
-      <visual name="thermal_lens">
-        <pose>0.158 -0.02 -0.035 0 1.5708 0</pose>
-        <geometry><cylinder><radius>0.011</radius><length>0.012</length></cylinder></geometry>
-        <xacro:paint r="0.45" g="0.25" b="0.1" shine="0.9"/>
-      </visual>
+      <!-- 相机：前面两个平着看，或者装在云台上；下面一个往下看 -->
+      <xacro:unless value="${gimbal}">
+        <visual name="payload">
+          <pose>0.13 0 -0.035 0 0 0</pose>
+          <geometry><box><size>0.05 0.09 0.045</size></box></geometry>
+          <xacro:paint r="0.12" g="0.12" b="0.13"/>
+        </visual>
+        <visual name="lens">
+          <pose>0.158 0.02 -0.035 0 1.5708 0</pose>
+          <geometry><cylinder><radius>0.014</radius><length>0.012</length></cylinder></geometry>
+          <xacro:paint r="0.05" g="0.1" b="0.3" shine="0.9"/>
+        </visual>
+        <visual name="thermal_lens">
+          <pose>0.158 -0.02 -0.035 0 1.5708 0</pose>
+          <geometry><cylinder><radius>0.011</radius><length>0.012</length></cylinder></geometry>
+          <xacro:paint r="0.45" g="0.25" b="0.1" shine="0.9"/>
+        </visual>
+      </xacro:unless>
+      <xacro:if value="${gimbal}">
+        <visual name="gimbal_arm">
+          <pose>${0.5 * (0.10 + head_x) - 0.015} 0 -0.022 0 0 0</pose>
+          <geometry><box><size>${head_x - 0.10} 0.022 0.012</size></box></geometry>
+          <xacro:paint r="0.15" g="0.15" b="0.16"/>
+        </visual>
+      </xacro:if>
       <collision name="body">
         <pose>0 0 0.007 0 0 0</pose>
         <geometry><box><size>0.354 0.354 0.05</size></box></geometry>
@@ -101,10 +122,15 @@
 
       <xacro:autopilot_sensors gps="$(arg gps)" altitude="$(arg altitude)"/>
       <!-- 水平视角 50 度，9 m 外一个像素大约 18 mm。480 x 360 刚好不超过默认 DDS 的 512 KB，不会丢帧 -->
-      <xacro:camera name="front" uav="$(arg name)" pose="0.17 0.02 -0.035 0 0 0" width="480" height="360" fov="0.873" rate="$(arg camera_rate)"/>
-      <xacro:thermal_camera uav="$(arg name)" pose="0.17 -0.02 -0.035 0 0 0" width="320" height="240" fov="0.873" rate="$(arg camera_rate)"/>
+      <xacro:unless value="${gimbal}">
+        <xacro:camera name="front" uav="$(arg name)" pose="0.17 0.02 -0.035 0 0 0" width="480" height="360" fov="$(arg front_fov)" rate="$(arg camera_rate)"/>
+        <xacro:thermal_camera uav="$(arg name)" pose="0.17 -0.02 -0.035 0 0 0" width="320" height="240" fov="0.873" rate="$(arg camera_rate)"/>
+      </xacro:unless>
       <xacro:camera name="down" uav="$(arg name)" pose="0 0 -0.05 0 1.5707963 0" width="640" height="480" fov="1.396" rate="$(arg down_rate)" format="L8" far="60"/>
     </link>
+    <xacro:if value="${gimbal}">
+      <xacro:gimbal uav="$(arg name)" x="${head_x}" z="${head_z}" mass="${head}" rate="$(arg camera_rate)" front_fov="$(arg front_fov)" thermal_fov="0.873"/>
+    </xacro:if>
     <xacro:x500_rotor i="0" x="${arm}" y="${-arm}" dir="ccw"/>
     <xacro:x500_rotor i="1" x="${-arm}" y="${arm}" dir="ccw"/>
     <xacro:x500_rotor i="2" x="${arm}" y="${arm}" dir="cw"/>

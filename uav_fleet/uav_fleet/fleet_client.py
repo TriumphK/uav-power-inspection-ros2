@@ -33,6 +33,7 @@ class FleetClient:
         self.fleet = node.create_client(FleetCommand, '/fleet/command')
         self.commands = {}
         self.paths = {}
+        self.making = threading.Lock()      # rclpy 第一次用到一种消息时才加载，几个线程同时加载会出错，所以一个一个来
         node.create_subscription(UavState, '/fleet/states', self.on_state, qos_profile_sensor_data)
         node.create_subscription(FormationReference, '/fleet/reference', self.on_reference, qos_profile_sensor_data)
 
@@ -117,8 +118,9 @@ class FleetClient:
     # ---------- 单机 ----------
     def command(self, uav, command, tries=3, **fields):
         """单独指挥一架，返回 (成不成, 原因)"""
-        if uav not in self.commands:
-            self.commands[uav] = self.node.create_client(UavCommand, f'/uav{uav}/command')
+        with self.making:
+            if uav not in self.commands:
+                self.commands[uav] = self.node.create_client(UavCommand, f'/uav{uav}/command')
         request = UavCommand.Request(command=command, position=Point(x=NAN, y=NAN, z=NAN), yaw=NAN)
         for key, value in fields.items():
             setattr(request, key, value)
@@ -139,8 +141,9 @@ class FleetClient:
 
     def fly_path(self, uav, points, speed=0.0, rejoin=False, direct=False, feedback=None):
         """让一架自己飞一段，返回 Flight，用它看飞完没有"""
-        if uav not in self.paths:
-            self.paths[uav] = ActionClient(self.node, FlyPath, f'/uav{uav}/fly_path')
+        with self.making:
+            if uav not in self.paths:
+                self.paths[uav] = ActionClient(self.node, FlyPath, f'/uav{uav}/fly_path')
         goal = FlyPath.Goal(waypoints=list(points), speed=float(speed), rejoin=rejoin, direct=direct)
         return Flight(self, uav, self.paths[uav], goal, feedback)
 
