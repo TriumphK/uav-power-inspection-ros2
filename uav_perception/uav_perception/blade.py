@@ -497,7 +497,11 @@ class BladeScan:
                 found = [k for k in (self.measure(where, look) for look in self.looks) if k is not None]
             if found:
                 out.append(self.describe(found))
-        return [k for k in out if not self.is_mark(k) and (k['kind'] != 'oil' or k['area'] >= self.rules['oil_least'])]
+        return [k for k in out if not self.is_mark(k) and not self.too_small(k)]
+
+    def too_small(self, found):
+        """油污、裂纹太小的不报：和影子的边角、尖角分不清"""
+        return found['area'] < self.rules['oil_least'] if found['kind'] == 'oil' else found['kind'] == 'crack' and 100.0 * found['length'] < self.rules['crack_least']
 
     def is_mark(self, found):
         """整个落在本来就有的编号、接闪器里。位置会差十来厘米，放宽一点"""

@@ -11,6 +11,8 @@ crack_across: {serious: 0.0, critical: 50.0}
 crack_along: {serious: 0.0, critical: 100.0}
 # 油污都算一般异常；不到这么大的不报，隔着 9 m 和影子的边角分不清
 oil_least: 300.0
+# 不到这么长的裂纹不报。一格 4 cm，一两格长的分不清是裂纹还是影子的尖角；相机的像素多了可以调小
+crack_least: 10.0
 
 # 圈缺陷：平均概率超过多少；一张图上至少几格（一格 4 cm 见方）；至少拍到几张
 chance: 0.5

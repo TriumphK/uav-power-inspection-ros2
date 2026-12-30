@@ -475,6 +475,7 @@ def test_blade_tip():
         return np.stack([1.0 - dark, 0.0 * dark, 1.0 * dark, 0.0 * dark, 0.0 * dark]).astype(np.float32)
     picture = np.vstack([blade_picture(s, rotor, 'B', 45.0, 24.0, s.radius, rng, plain=True), np.full((250, 384, 3), (225, 170, 125), np.uint8)])
     picture[1050:1056, 170:200] = 30                                # 裂纹，34.5 m
+    picture[700:706, 185:193] = 30                                  # 才 8 cm 长，不报
     places = np.arange(26.0, 38.7, 0.5)
     for order in (places, places[::-1]):
         frames = blade_frames(s, rotor, 'B', 45.0, picture, 24.0, 9.0, order, rng)
