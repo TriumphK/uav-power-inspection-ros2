@@ -221,7 +221,9 @@ class TurbineMission(Mission):
                 result.level, result.text = close['level'], close['text']
                 if close['kind'] != far['kind'] or close['level'] != far['level']:
                     result.text += f'（远处看是：{far["text"]}）'
-            self.titles[result.item] = f'叶片 {result.area} {spot.found[0]["r"]:.1f} m'
+            same = sum(r.item.split('_')[0] == result.item for r in self.results)       # 两面的同一个高度各有一处，编号加上 _2
+            result.item += f'_{same + 1}' if same else ''
+            self.titles[result.item] = f'叶片 {result.area} {result.detail[1]:.1f} m'
             self.conclude(result)
         for b in self.site.blades:
             count = sum(1 for r in self.results if r.area == b and r.level not in (NORMAL, UNKNOWN))
