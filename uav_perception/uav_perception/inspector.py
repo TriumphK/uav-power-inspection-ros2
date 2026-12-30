@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import yaml
 
-from uav_perception import blade, insulator, person, solar, thermal
+from uav_perception import blade, feeder, insulator, person, solar, thermal, yard
 from uav_perception.panel import PanelReader
 from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS, UNKNOWN
 from uav_sites.panels import PANELS, describe, differences
@@ -42,7 +42,7 @@ class Finding:
     confidence: float = 1.0
     position: tuple = (float('nan'),) * 3
     picture: np.ndarray = field(default=None, repr=False)
-    kind: str = ''                   # 哪一种问题：光伏、叶片用
+    kind: str = ''                   # 哪一种问题：光伏、叶片、馈线用
     detail: tuple = ()               # 别的数
 
 
@@ -65,6 +65,8 @@ class Inspector:
         self.strings = None
         self.modules = None
         self.surface = None
+        self.feeders = None
+        self.switches = None
         self.usual = None               # 光伏：最近一趟扫描里正常的组件多少度、看起来什么样，抵近看的时候拿来比
         self.insulator_rules = self.rules('insulator')
 
@@ -89,6 +91,20 @@ class Inspector:
             if task == 'rotor':
                 out.append(self.rotor(frames))
                 continue
+            if task == 'feeder':
+                out += [f for i in items for f in self.close_feeder(frames, i)]
+                continue
+            if task == 'switch':
+                out += self.switch(frames, items)
+                continue
+            if task == 'temperature' and hasattr(self.site, 'columns'):
+                out += self.yard_heat(frames, items)
+                continue
+            if task == 'meter':
+                out += [f for i in items for f in self.meter(frames, i, 'lamp' in tasks)]
+                continue
+            if task == 'lamp':
+                continue                # 和压力表一起看了
             for item in items:
                 if task == 'insulator':
                     out.append(self.insulator(frames, item))
@@ -132,19 +148,14 @@ class Inspector:
 
     # ---------- 测温 ----------
     def temperature(self, frames, item):
-        """这台设备最热的地方多少度。看线夹还是看柜面，由站点决定"""
-        line = hasattr(self.site, 'string')
+        """这台设备最热的地方多少度。看线夹、看柜面还是看接头，由站点的 warm_spot 决定"""
+        points, reach = self.site.warm_spot(item)
+        middle = np.mean(points, 0)
         values = []
         for f in frames:
             if f.celsius is None:
                 continue
-            if line:
-                x, y, z = self.site.string(item).bottom
-                points, margin = [[x, y, z - 0.12], [x, y, z + 0.08]], 0.32 * f.thermal_camera.fx / max(1.0, float(np.linalg.norm(f.thermal_camera.t - [x, y, z])))
-            else:
-                c = self.site.cabinet(item)
-                w = 0.47 * c.size[0]
-                points, margin = [c.on_front(sx, sz) for sx in (-w, w) for sz in (0.05, c.size[2] - 0.03)], 0.0
+            margin = reach * f.thermal_camera.fx / max(1.0, float(np.linalg.norm(f.thermal_camera.t - middle)))
             uv, depth = f.thermal_camera.project(points)
             if (depth <= 0.3).any():
                 continue
@@ -203,6 +214,75 @@ class Inspector:
             text += '；和运行方式不一样：' + '，'.join(wrong)
         return Finding(item, 'cabinet', SERIOUS if wrong else NORMAL, float(len(wrong)), unit='处', text=text, confidence=sure, picture=picture)
 
+    # ---------- 变电站 ----------
+    def aligned(self, frames, items):
+        """拿瓷柱对准以后的几张图，相机的内参改过了；还有平均偏了多少 rad：(往左, 往下)，长焦看表时先扣掉"""
+        columns, out, offs = self.site.columns(items), [], []
+        for f in frames:
+            du, dv, sure = yard.align(f.color, f.camera, columns)
+            if sure < self.rules('yard')['align']:
+                du = dv = 0.0
+            else:
+                offs.append((-du / f.camera.fx, dv / f.camera.fy))
+            k = f.thermal_camera.fx / f.camera.fx if f.thermal_camera is not None else 0.0
+            out.append(Frame(f.color, yard.shifted(f.camera, du, dv), f.celsius, yard.shifted(f.thermal_camera, k * du, k * dv) if k else None))
+        return out, tuple(float(v) for v in np.median(offs, 0)) if offs else ()
+
+    def yard_heat(self, frames, items):
+        """一排设备三相的接头各多少度"""
+        frames, off = self.aligned(frames, items)
+        out = [self.temperature(frames, i) for i in items]
+        for f in out:
+            f.detail, f.position = off, tuple(self.site.joints[f.item].center)
+        return out
+
+    def meter(self, frames, item, lamp=False):
+        """读一块表，正不正常由巡检任务判断。没有读出来时，detail 是表盘偏离画面正中多少 rad（往左、往下），照着转过去再看；空着是没有找到"""
+        rules, m = self.rules('yard'), self.site.meters[item]
+        scale = self.site.scales[m.kind]
+        reads = [(yard.read_meter(f.color, f.camera, m, scale, rules), f) for f in frames]
+        good = [k for k in reads if np.isfinite(k[0]['value'])]
+        out = []
+        if good:
+            value = float(np.median([r['value'] for r, _ in good]))
+            read, frame = min(good, key=lambda k: abs(k[0]['value'] - value))
+            out.append(Finding(item, 'meter', NORMAL, value, unit=scale['unit'], text=f'{value:.2f} {scale["unit"]}'.strip(), confidence=read['sure'], position=tuple(m.center), picture=read['picture'],
+                               kind=m.kind, detail=read['offset']))
+        else:
+            read, frame = next((k for k in reads if k[0]['offset'] is not None), reads[-1])
+            out.append(Finding(item, 'meter', UNKNOWN, unit=scale['unit'], text='表盘没有拍清楚' if read['offset'] else '没有找到表盘', confidence=0.0, position=tuple(m.center), picture=read['picture'],
+                               kind=m.kind, detail=read['offset'] or ()))
+        if lamp:
+            state, sure = yard.read_lamp(frame.color, frame.camera, read, self.site, m.device)
+            words = {'closed': '合着', 'open': '分着', '': '没有看清指示牌'}[state]
+            out.append(Finding(m.device, 'switch', NORMAL if state else UNKNOWN, text=words, confidence=sure, position=tuple(self.site.lamp(m.device)), picture=read['picture'], kind=state))
+        return out
+
+    def switch(self, frames, items):
+        """一组刀闸的几相一起看，挪了多少大家都一样。返回每一相的角度，对不对由巡检任务判断"""
+        if self.switches is None:
+            z0, z1, radius = self.site.porcelain['switch'][0]
+            self.switches = yard.SwitchReader(self.site.span, z1 - z0, post=2.0 * radius)
+        centers = [self.site.joints[i].center for i in items]
+        best = {}
+        for f in self.aligned(frames, items)[0]:
+            flats = [self.switches.flat(f.color, f.camera, c) for c in centers]
+            for i, flat, arms in zip(items, flats, self.switches.read(flats, [self.switches.posts(f.camera, c) for c in centers], [c[0] for c in centers])):
+                if arms is not None:
+                    sure = min(arms[0][1], arms[1][1]) - 0.03 * max(0.0, abs(arms[0][0] - arms[1][0]) - 9.0)      # 两根臂是连着的，差得多就是有一根看错了
+                    if i not in best or sure > best[i][0]:
+                        best[i] = (sure, arms, flat)
+        out, least = [], self.rules('yard')['arm']
+        for i, c in zip(items, centers):
+            if i not in best:
+                out.append(Finding(i, 'switch', UNKNOWN, unit='度', text='没有拍全', confidence=0.0, position=tuple(c)))
+                continue
+            sure, arms, flat = best[i]
+            angle = 0.5 * (arms[0][0] + arms[1][0])
+            out.append(Finding(i, 'switch', NORMAL if sure >= least else UNKNOWN, angle, unit='度', text=f'导电臂转了 {angle:.0f} 度', confidence=max(0.0, sure), position=tuple(c),
+                               picture=cv2.resize(flat, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC), detail=(arms[0][0], arms[1][0])))
+        return out
+
     # ---------- 边飞边看 ----------
     def start_scan(self, task, items, state=(), close=False):
         """返回一个能 add(frame) 的东西，看完交给 finish_scan。close 是抵近看叶片，判据松一点"""
@@ -210,6 +290,10 @@ class Inspector:
             if self.modules is None:
                 self.modules = solar.ModuleNet(self.model('solar.onnx'))
             return solar.SolarScan(self.site, self.rules('solar'), self.modules, items)
+        if task == 'feeder':
+            if self.feeders is None:
+                self.feeders = feeder.PoleNet(self.model('pole.onnx')), feeder.WireNet(self.model('wire.onnx'))
+            return feeder.FeederScan(self.site, *self.feeders, self.rules('feeder'), items)
         if task != 'blade':
             raise ValueError(f'{task} 不能边飞边看')
         if len(items) != 1 or len(state) < 2:
@@ -226,6 +310,9 @@ class Inspector:
         """返回 ([有问题的 Finding], [看清楚了哪些])"""
         if isinstance(scan, blade.BladeScan):
             return [self.blade_finding(scan, f) for f in scan.finish()], [f'{a:.2f} {b:.2f}' for a, b in scan.covered()]
+        if isinstance(scan, feeder.FeederScan):
+            found, seen = scan.finish()
+            return [self.feeder_finding(scan, f) for f in found], seen
         found, seen = scan.finish()
         if seen:
             self.usual = (scan.base, scan.usual)
@@ -273,6 +360,22 @@ class Inspector:
         crack = f['kind'] == 'crack'
         return Finding(f'{f["blade"]}-{f["r"]:.1f}', 'blade', f['level'], 100.0 * f['length'] if crack else f['area'], unit='cm' if crack else 'cm2', text=f['text'],
                        confidence=f['confidence'], position=tuple(f['position']), picture=scan.picture(f), kind=f['kind'], detail=blade.pack(f))
+
+    # ---------- 台风后的馈线 ----------
+    @staticmethod
+    def feeder_finding(scan, f):
+        value, unit = {'wires': (f.get('count', 0.0), '根'), 'tree': (f.get('at', 0.0), 'm'), 'sheet': (f.get('at', 0.0), 'm')}.get(f['kind'], (f.get('lean', 0.0), '度'))
+        return Finding(f['item'], 'feeder', f['level'], value, unit=unit, text=f['text'], confidence=f['chance'], position=tuple(f['position']), picture=scan.picture(f), kind=f['kind'], detail=feeder.pack(f))
+
+    def close_feeder(self, frames, item):
+        """抵近看一基杆或者一档。看到了、没有问题的也要有一条，说明看过了"""
+        scan = self.start_scan('feeder', [item])
+        for f in frames:
+            scan.add(f)
+        found = scan.close(item)
+        if not found:
+            return [Finding(item, 'feeder', UNKNOWN, text='没有拍到', confidence=0.0)]
+        return [self.feeder_finding(scan, f) for f in found]
 
     # ---------- 人员 ----------
     def person(self, frames):

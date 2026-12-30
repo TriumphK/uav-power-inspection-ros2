@@ -324,7 +324,7 @@ class StationWorld(WorldMaker):
     sun = (-0.10, 0.12, -0.98)
 
     def build(self):
-        site, scene = self.site, self.scene
+        site = self.site
         self.shadows = False
         self.add_ground([0.60, 0.61, 0.60])
         self.models.append(static_model('walls', [
@@ -454,8 +454,9 @@ def make_world(site, scene_file, out, meshes, drones=(), **options):
     from uav_simu.feeder_world import FeederWorld
     from uav_simu.solar_world import SolarWorld
     from uav_simu.turbine_world import TurbineWorld
+    from uav_simu.yard_world import YardWorld
     with open(scene_file, encoding='utf-8') as f:
         scene = yaml.safe_load(f)
-    makers = {'line': LineWorld, 'station': StationWorld, 'solar': SolarWorld, 'turbine': TurbineWorld, 'feeder': FeederWorld}
+    makers = {'line': LineWorld, 'station': StationWorld, 'solar': SolarWorld, 'turbine': TurbineWorld, 'feeder': FeederWorld, 'yard': YardWorld}
     maker = makers[site.kind](site, scene, out, meshes, **options)
     return maker.save(drones), maker.camera_pose

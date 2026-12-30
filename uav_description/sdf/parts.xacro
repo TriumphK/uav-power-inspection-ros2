@@ -159,7 +159,7 @@
 
   <!-- 会俯仰的云台，可见光和热像仪都装在转轴上，转的时候镜头的位置不变。插件在 uav_gz_plugins 里，机身怎么晃它都对着给定的角度
        往前伸出来一点，往上看的时候才不会拍到桨 -->
-  <xacro:macro name="gimbal" params="uav x z mass rate front_fov thermal_fov">
+  <xacro:macro name="gimbal" params="uav x z mass rate front_fov thermal_fov zoom_fov:=0">
     <link name="gimbal_link">
       <pose>${x} 0 ${z} 0 0 0</pose>
       <inertial>
@@ -187,6 +187,15 @@
       </visual>
       <xacro:camera name="front" uav="${uav}" pose="0 0.02 0 0 0 0" width="480" height="360" fov="${front_fov}" rate="${rate}"/>
       <xacro:thermal_camera uav="${uav}" pose="0 -0.02 0 0 0 0" width="320" height="240" fov="${thermal_fov}" rate="${rate}"/>
+      <!-- 长焦，看表用。zoom_fov 是 0 就不装 -->
+      <xacro:if value="${zoom_fov > 0}">
+        <visual name="zoom_lens">
+          <pose>0.014 0 0 0 1.5708 0</pose>
+          <geometry><cylinder><radius>0.008</radius><length>0.012</length></cylinder></geometry>
+          <xacro:paint r="0.05" g="0.1" b="0.3" shine="0.9"/>
+        </visual>
+        <xacro:camera name="zoom" uav="${uav}" pose="0 0 0 0 0 0" width="480" height="360" fov="${zoom_fov}" rate="${rate}"/>
+      </xacro:if>
     </link>
     <joint name="gimbal_joint" type="revolute">
       <parent>base_link</parent>

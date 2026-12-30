@@ -1,0 +1,73 @@
+# 室外：一座 110 kV 敞开式变电站，两回进线、两台主变，单母线。换成自己的站，改这个文件就行
+# 坐标系 map：x 顺着母线，y 从进线那边往主变那边，z 朝上，单位 m
+name: 110 kV 演示变电站
+type: yard
+
+phase_gap: 2.2          # 相间距离
+# 间隔：进线间隔在母线的一侧，主变间隔在另一侧。x 是中间那一相
+# breaker 写现在应该是合着（closed）还是分着（open）；刀闸都应该合着，除非写在 open 里
+bays:
+  - {name: '131', title: 进线一, kind: line, x: 12.0, breaker: closed}
+  - {name: '132', title: 进线二, kind: line, x: 24.0, breaker: open}         # 热备用
+  - {name: '101', title: 1 号主变, kind: transformer, x: 10.0, breaker: closed}
+  - {name: '102', title: 2 号主变, kind: transformer, x: 26.0, breaker: closed}
+
+# 每种间隔里的设备从哪里排到哪里（y）。刀闸的编号是间隔名加一位数：1 靠母线，3 靠线路
+rows:
+  line: {arrester: 3.0, switch3: 7.5, ct: 12.0, breaker: 16.0, switch1: 22.0}
+  transformer: {switch1: 32.0, breaker: 38.0, ct: 42.0, arrester: 46.5, transformer: 55.0}
+bus: {y: 27.0, z: 6.6, x: [6.0, 32.0]}      # 管母线
+gantry: {y: 0.0, height: 10.0, half: 4.6}   # 进线构架，门字形，宽度的一半
+
+# 设备的尺寸：离地多高是带电的头
+height: {arrester: 4.2, switch: 4.4, ct: 4.9, breaker: 5.3, bushing: 7.0}
+switch: {span: 1.3}                         # 刀闸两个支柱隔多远；两根导电臂各转 90 度
+# 瓷柱从多高到多高、半径多大。识别时拿它们对准画面：位置、朝向差一点，先看瓷柱挪了多少
+porcelain:
+  arrester: [[2.55, 4.05, 0.15]]
+  switch: [[2.82, 4.26, 0.125]]
+  ct: [[2.80, 4.35, 0.20]]
+  breaker: [[2.25, 3.65, 0.18], [3.85, 5.10, 0.20]]
+  transformer: [[4.45, 6.75, 0.16]]
+transformer: {size: [5.4, 3.6, 3.4], bushing: 1.1, bottom: 0.6, pillow: 0.85}      # 油箱长、宽、高；高压套管之间多远；离地；油枕中心比油箱盖高多少
+
+# 表：刻度从多少到多少、从哪个角度开始（12 点是 0 度，顺时针）、一共转多少度、直径 m、单位
+meters:
+  sf6: {title: SF6 压力表, range: [-0.1, 0.9], start: -135.0, sweep: 270.0, size: 0.10, unit: MPa}
+  leak: {title: 泄漏电流表, range: [0.0, 3.0], start: -120.0, sweep: 240.0, size: 0.10, unit: mA}
+  oil: {title: 油温表, range: [0.0, 120.0], start: -135.0, sweep: 270.0, size: 0.15, unit: 度}
+  level: {title: 油位计, range: [0.0, 10.0], start: -135.0, sweep: 270.0, size: 0.20, unit: ''}
+# 铭牌上的、投运时记下来的。换成自己的
+sf6: {rated: 0.60, alarm: 0.55, lock: 0.50}
+leak: {F131: [0.68, 0.70, 0.66], F132: [0.62, 0.64, 0.63], F101: [0.70, 0.69, 0.72], F102: [0.66, 0.70, 0.67]}      # 每相投运时的泄漏电流 mA
+oil: {limit: 85.0}
+level: {at20: 4.0, per_degree: 0.055}       # 油位和油温的关系：20 度时几格，每高 1 度多几格
+
+boxes:                  # 房子、防火墙：中心、长宽高
+  - {name: 主控楼, position: [18.0, 66.5], size: [30.0, 7.0, 4.6]}
+  - {name: 防火墙, position: [18.0, 55.5], size: [0.4, 9.0, 6.0]}
+masts:                  # 避雷针：位置、多高
+  - [38.0, 14.0, 24.0]
+  - [-3.0, 42.0, 24.0]
+
+# 飞在所有带电的东西上面，斜着往下看
+patrol:
+  height: 10.6
+  back: 5.6             # 看一排设备时，站在它后面多远
+  aside: 1.1            # 往旁边站一点，不正好在导线上方，表也不会被上面的导线挡住
+  speed: 2.5
+# 无人机离它们至少多远（从机身外廓算起）。以电压等级和当地规程为准
+keep:
+  live: 3.0
+  frame: 2.0            # 构架、油箱这些不带电的
+
+fence: [-20.0, -16.0, 0.0, 46.0, 72.0, 40.0]
+
+pads:
+  - {name: H1, id: 1, position: [-10.0, 4.0, 0.02], yaw: 0.0, size: 1.0}
+  - {name: H2, id: 2, position: [-10.0, 8.0, 0.02], yaw: 0.0, size: 1.0}
+  - {name: H3, id: 3, position: [-10.0, 12.0, 0.02], yaw: 0.0, size: 1.0}
+  - {name: H4, id: 4, position: [-10.0, 16.0, 0.02], yaw: 0.0, size: 1.0}
+  - {name: H5, id: 5, position: [-10.0, 20.0, 0.02], yaw: 0.0, size: 1.0}
+  # 会走的平台：位置由平台自己报告，这里是一开始停的地方
+  - {name: R1, id: 50, position: [-6.0, 30.0, 0.45], yaw: 0.0, size: 1.0, moving: true}

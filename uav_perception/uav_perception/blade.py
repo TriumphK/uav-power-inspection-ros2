@@ -4,7 +4,7 @@ import math
 import cv2
 import numpy as np
 
-from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS
+from uav_perception.thermal import CRITICAL, NOTICE, SERIOUS
 
 """
     看风机：先在正面看一眼，算出机头朝哪边、叶片停在哪个角度；再沿着叶片飞，一边飞一边找缺陷

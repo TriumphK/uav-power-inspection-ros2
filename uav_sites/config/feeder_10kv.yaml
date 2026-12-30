@@ -11,7 +11,7 @@ lines:
   - {name: B, title: B 支线, tee: K8, points: [[395.0, -165.0]], spans: [5]}
 
 # 开关装在哪几基：拉开以后，这一基和它后面的都没有电
-switches: [K1, K6, A1, B1]
+switches: [K1, K4, K6, A1, B1]
 # 哪几基上有台区变压器，每个台区多少户
 districts: {K3: 68, K5: 124, K7: 83, K9: 142, K11: 75, A2: 96, A4: 57, B2: 110, B4: 64}
 
@@ -36,6 +36,9 @@ patrol:
 closeup:                # 有问题的地方下降、靠近，换两个方向再看
   height: 15.0
   distance: 9.0
+
+# 每一种问题要修多久 h，排抢修顺序用。自己估的，换成本单位的
+repair: {fallen: 4.0, broken: 5.0, missing: 4.0, lean: 1.5, wires: 2.0, tree: 1.0, sheet: 0.5}
 
 # 无人机离它们至少多远（从机身外廓算起）。以当地规程为准。杆子可能歪，树可能倒在线上，所以留得多
 keep:

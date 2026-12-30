@@ -324,6 +324,19 @@ class FeederScan:
             out += self.judge_span(s, parts, down)
         return out, seen
 
+    def close(self, item):
+        """抵近看的结论：一定有一条，没有问题的 kind 空着；没有拍到就是空的"""
+        if item in self.site.poles:
+            looks = self.looks.get(item)
+            return [dict(looks.solve(self.rules), item=item, position=[*self.site.base(item)])] if looks else []
+        span = self.site.spans[item]
+        parts = {i: np.mean(v, 0) for i, v in self.wires.get(item, {}).items()}
+        if not parts:
+            return []
+        at = float(np.mean([self.places[item][i][1] for i in parts]))
+        good = {'item': item, 'kind': '', 'level': NORMAL, 'at': at, 'position': self.site.middle(item), 'chance': float(min(v[WIRES] for v in parts.values())), 'part': min(parts), 'text': '三根线都在，上面没有东西'}
+        return self.judge_span(span, parts, set()) or [good]
+
     def judge_span(self, span, parts, down):
         """一档：先看有没有树、有没有挂东西，再看线少没少"""
         out, places, limit = [], self.places[span.id], self.rules['chance']
@@ -364,6 +377,19 @@ class FeederScan:
             return out
         key = (found['item'], found.get('part'))
         return cv2.resize(self.pictures[key][1], None, fx=1.8, fy=1.8, interpolation=cv2.INTER_CUBIC) if key in self.pictures else None
+
+
+NUMBERS = ('lean', 'toward', 'crack', 'at', 'count', 'looks')
+
+
+def pack(found):
+    """一处问题 -> 一串数，放在 InspectionResult 的 detail 里发出去：杆梢离杆根往东、往北、往上多远，再加 NUMBERS 里的几个，没有的是 0"""
+    return (*[float(v) for v in found.get('top', (0.0, 0.0, 0.0))], *[float(found.get(k, 0.0)) for k in NUMBERS])
+
+
+def unpack(result):
+    out = dict(zip(NUMBERS, [float(v) for v in result.detail[3:]]))
+    return dict(out, top=tuple(float(v) for v in result.detail[:3]), kind=result.kind, item=result.item, level=result.level, text=result.text, chance=float(result.confidence))
 
 
 def runs(numbers):

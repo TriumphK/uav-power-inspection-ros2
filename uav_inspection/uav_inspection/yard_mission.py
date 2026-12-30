@@ -1,0 +1,167 @@
+import math
+
+from uav_fleet.fleet_client import waypoint
+from uav_inspection.mission import Mission
+from uav_inspection.share import share
+from uav_perception import yard
+from uav_perception.thermal import CRITICAL, NORMAL, UNKNOWN, judge_clamp
+
+# 找不到表盘时，在四周找一圈：往左、往下转多少度。长焦一眼能看到左右 6.9 度、上下 5.2 度
+AROUND = [(0.0, 0.0), (4.6, 0.0), (-4.6, 0.0), (0.0, 3.4), (0.0, -3.4), (4.6, 3.4), (-4.6, 3.4), (4.6, -3.4), (-4.6, -3.4)]
+
+
+class YardMission(Mission):
+    """
+        变电站巡检：编队起飞，按间隔分开，每架看几个间隔
+        ---一排设备看一眼：红外测三相接头，刀闸顺便看转到哪里了；表用长焦一块一块地读，开关的分合指示牌跟着压力表一起看
+        ---三相互相比温度；读数和铭牌、投运时的数比；分合和运行方式比
+        ---有问题的、没看清的，换到另一边再看一次
+    """
+
+    def __init__(self, node, site, uavs, ambient, speed=0.0, bays=None):
+        super().__init__(node, site, uavs)
+        self.ambient = ambient                  # 环境温度，用站里的气象仪
+        self.speed = speed or site.patrol['speed']
+        self.bays = [str(b) for b in bays] if bays else list(site.bays)
+        self.titles = site.titles()
+        self.yard_rules = self.load_rules('yard')
+        self.trim = {u: (0.0, 0.0) for u in self.uavs}      # 每一架看表时总是偏多少：机头朝向的误差变得很慢，上一块表偏多少，下一块先扣掉
+        self.plan = {}
+
+    def run(self):
+        client, site = self.client, self.site
+        if not client.wait_ready(self.uavs, 120.0):
+            raise RuntimeError('有的飞机没有准备好：' + client.not_ready(self.uavs))
+        self.start = client.now()
+        pads = [p.position for p in site.pads if p.name in {f'H{u}' for u in self.uavs}]
+        middle = [sum(p[k] for p in pads) / len(pads) for k in (0, 1)]
+        self.say(f'{len(self.uavs)} 架起飞，巡 {site.name}，{len(self.bays)} 个间隔')
+        self.order('起飞集合', lambda: client.form('line', self.uavs, 4.0, (middle[0], middle[1], site.patrol['height']), 0.0))
+        self.plan = self.share_bays()
+        for u, mine in self.plan.items():
+            self.say(f'uav{u} 去 {"、".join(self.titles[b] for b, _ in mine) or "（没有间隔）"}')
+        self.together([(self.one, u, mine) for u, mine in self.plan.items() if mine])
+        self.say('都看完了，返航')
+        self.go_home()
+        self.finish = client.now()
+
+    def share_bays(self):
+        """哪一架看哪几个间隔、从哪一头开始：让最晚看完的那架尽量早"""
+        jobs = []
+        for b in self.bays:
+            stops = self.site.stops(b)
+            jobs.append((tuple(stops[0].position), tuple(stops[-1].position), self.site.seconds(b), True))
+        plan = share({u: self.at(u) for u in self.uavs}, jobs, speed=self.speed)
+        return {u: [(self.bays[i], flip) for i, flip in mine] for u, mine in plan.items()}
+
+    # ---------- 一个间隔 ----------
+    def one(self, uav, mine):
+        for bay, flip in mine:
+            try:
+                self.visit(uav, bay, self.site.stops(bay)[::-1 if flip else 1])
+            except Exception as e:      # 这个间隔出了问题，下一个接着看
+                self.say(f'uav{uav} 在{self.titles[bay]}出错：{e!r}')
+        self.client.command(uav, 6)     # 不等别的，自己先回去
+
+    def visit(self, uav, bay, stops):
+        self.say(f'uav{uav} 到{self.titles[bay]}')
+        reads = {}                      # 表的读数，油位要和油温一起看，最后再判断
+        for stop in stops:
+            if stop.zoom:
+                for r in self.read(uav, bay, stop):
+                    if r.task == 'meter':
+                        reads[r.item] = r
+                    else:
+                        self.conclude(self.judge_breaker(r))
+                continue
+            results = self.judge(self.see(uav, bay, stop))
+            off = next((list(r.detail) for r in results if r.task == 'temperature' and len(r.detail) == 2), None)
+            if off:                     # 看设备的时候顺便知道了画面偏多少，下面看表先扣掉
+                self.trim[uav] = tuple(off)
+            if any(r.level != NORMAL for r in results):
+                results = self.again(uav, bay, stop, results)
+            for r in results:
+                self.conclude(r)
+        for item, r in reads.items():
+            if r.level != UNKNOWN:
+                oil = reads.get(f'{self.site.meters[item].device}-oil')
+                r.level, r.text = yard.judge_meter(self.site, item, r.value, self.yard_rules, oil.value if oil is not None and oil.level != UNKNOWN else None)
+            self.conclude(r)
+        bad = [r for r in self.results if r.area == bay and r.level not in (NORMAL, UNKNOWN)]
+        self.say(f'{self.titles[bay]}看完，{len(bad)} 处有问题')
+
+    def go(self, uav, stop, aim=(0.0, 0.0)):
+        return self.fly(uav, [waypoint(*stop.position, stop.yaw + aim[0])], 120.0, speed=self.speed)
+
+    def see(self, uav, bay, stop):
+        """看一排设备"""
+        if not self.go(uav, stop):
+            return [self.unknown(uav, bay, i, t, '没有飞到') for t in stop.tasks for i in stop.items]
+        return self.look(uav, bay, stop.items, stop.tasks, pitch=stop.pitch)
+
+    # ---------- 测温、刀闸 ----------
+    def judge(self, results):
+        """三相一起判断"""
+        heats = {r.item: r for r in results if r.task == 'temperature' and r.level != UNKNOWN}
+        values = {i: r.value for i, r in heats.items()}
+        for i, r in heats.items():
+            rules = self.rules['bushing' if self.site.joints[i].kind == 'bushing' else 'clamp']
+            r.level, _, r.text = judge_clamp(r.value, [values[k] for k in self.site.three(i) if k in values], self.ambient, rules)
+        for r in results:
+            if r.task == 'switch' and r.level != UNKNOWN:
+                r.level, r.text, r.kind = yard.judge_switch(list(r.detail), self.site.expected[self.site.joints[r.item].device], self.yard_rules)
+        return results
+
+    def again(self, uav, bay, stop, first):
+        """站到另一边再看一次。两次都看清了的，听第二次的，说法不一样时写明白"""
+        self.say(f'uav{uav} 换到另一边，再看一次 {"、".join(dict.fromkeys(r.item for r in first if r.level != NORMAL))}')
+        second = {(r.item, r.task): r for r in self.judge(self.see(uav, bay, self.site.elsewhere(stop)))}
+        out = []
+        for r in first:
+            s = second.get((r.item, r.task))
+            if s is None or s.level == UNKNOWN:
+                out.append(r)
+                continue
+            if r.level not in (UNKNOWN, s.level):
+                s.text += f'（第一次看是：{r.text}）'
+            s.close = r.level not in (NORMAL, UNKNOWN)
+            out.append(s)
+        return out
+
+    # ---------- 看表 ----------
+    def read(self, uav, bay, stop, tries=12):
+        """
+            用长焦看一块表。飞机的朝向会差两三度，长焦一眼只有七度宽，表不一定在画面里
+            ---看到表盘、但是偏了或者没拍全，照着偏的多少转过去；没有看到就在四周找一圈
+            ---正对着了还是读不出来，多半是被导线挡住了，往旁边挪一点
+        """
+        left, aim, moved = list(AROUND), self.trim[uav], 0
+        results = []
+        for _ in range(tries):
+            if not self.go(uav, stop, aim):
+                break
+            results = self.look(uav, bay, stop.items, stop.tasks, pitch=stop.pitch + aim[1])
+            r = results[0]
+            off = [float(v) for v in r.detail]
+            if r.level != UNKNOWN:
+                self.trim[uav] = (aim[0] + off[0], aim[1] + off[1])
+                return results
+            if len(off) == 2 and max(abs(v) for v in off) > 0.008:
+                aim = (aim[0] + off[0], aim[1] + off[1])
+            elif len(off) == 2 and moved < 2:
+                moved += 1
+                stop = self.site.elsewhere(stop, 0.7 if moved == 1 else -1.4)
+            else:
+                left.pop(0)
+                if not left:
+                    break
+                aim = (self.trim[uav][0] + math.radians(left[0][0]), self.trim[uav][1] + math.radians(left[0][1]))
+        return results or [self.unknown(uav, bay, stop.items[0], 'meter', '没有飞到')]
+
+    def judge_breaker(self, r):
+        """开关的分合指示牌和运行方式对不对得上"""
+        if r.level != UNKNOWN:
+            want = self.site.expected[r.item]
+            if r.kind != want:
+                r.level, r.text = CRITICAL, f'{r.text}，应该' + {'closed': '合着', 'open': '分着'}[want]
+        return r

@@ -49,7 +49,7 @@ def topic(ros, gz, ros_type, gz_type, direction='GZ_TO_ROS', lazy=False):
             'direction': direction, 'lazy': lazy}
 
 
-def write_bridges(folder, uavs, platforms, flight, gimbal=False):
+def write_bridges(folder, uavs, platforms, flight, gimbal=False, zoom=False):
     """
         写桥接配置，返回 (控制用的, [每架相机用的])
         ---相机的话题是 lazy 的：没有节点订阅时不桥接，Gazebo 也就不渲染这个相机
@@ -77,7 +77,7 @@ def write_bridges(folder, uavs, platforms, flight, gimbal=False):
     cameras = []
     for i in range(1, uavs + 1):
         topics = []
-        for camera in ('front', 'thermal', 'down'):
+        for camera in ('front', 'thermal', 'down', 'zoom') if zoom else ('front', 'thermal', 'down'):
             topics += [topic(f'/uav{i}/{camera}/image', f'/uav{i}/{camera}/image', 'sensor_msgs/msg/Image', 'gz.msgs.Image', lazy=True),
                        topic(f'/uav{i}/{camera}/camera_info', f'/uav{i}/{camera}/camera_info', 'sensor_msgs/msg/CameraInfo', 'gz.msgs.CameraInfo', lazy=True)]
         cameras.append(save(f'bridge_uav{i}_cameras.yaml', topics))

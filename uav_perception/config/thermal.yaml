@@ -14,6 +14,18 @@ clamp:
   notice_ratio: 0.35
   min_rise: 15.0
 
+# bushing：同一个标准里“套管柱头”那一行，温度的界限低一些：
+#   危险异常：热点温度 > 80 度，或者 δ ≥ 95% 而且热点温度 > 55 度；严重异常：55 到 80 度，或者 δ ≥ 80%；一般异常：δ ≥ 35%
+#   变电站里别的接头、刀闸的刀口，界限和 clamp 一样
+bushing:
+  critical: 80.0
+  critical_ratio: 0.95
+  critical_ratio_above: 55.0
+  serious: 55.0
+  serious_ratio: 0.80
+  notice_ratio: 0.35
+  min_rise: 15.0
+
 # 柜面：标准里没有开关柜柜面的判据，下面几个数是自己定的，比同一个房间里同类的柜子热多少 K
 surface:
   notice: 10.0

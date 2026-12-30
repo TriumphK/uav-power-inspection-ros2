@@ -8,8 +8,9 @@ import sys
 import yaml
 from ament_index_python.packages import get_package_share_directory
 
-from uav_perception import blade
-from uav_perception.thermal import LEVEL_TITLES, NORMAL, UNKNOWN
+from uav_inspection.report import TASK_TITLES
+from uav_perception import blade, feeder, yard
+from uav_perception.thermal import CRITICAL, LEVEL_TITLES, NORMAL, UNKNOWN, judge_clamp
 from uav_sites import load_site
 from uav_sites.panels import PANELS, differences
 
@@ -161,6 +162,96 @@ def score_blades(report, truth, site):
     return notes, total - named + len(got) + len(unseen)
 
 
+def score_feeder(report, truth, site):
+    """馈线：每处灾损在不在、是哪一种；歪的角度、方向差多少；别的杆子、导线都不该报"""
+    got = {}
+    for r in report['results']:
+        if r['task'] == 'feeder' and r['item'] and r['level'] not in (NORMAL, UNKNOWN):
+            got.setdefault(r['item'], []).append(r)
+    notes, angle, way, along = [], [], [], []
+    found = named = 0
+    down = {d['item'] for d in truth['damage'] if d['kind'] in ('fallen', 'broken')}
+    for d in truth['damage']:
+        near = got.pop(d['item'], [])
+        title = f'{d["item"]} {feeder.TITLES[d["kind"]]}'
+        if not near:
+            notes.append(f'漏报 {title}')
+            continue
+        found += 1
+        r = next((k for k in near if k['kind'] == d['kind']), near[0])
+        named += r['kind'] == d['kind']
+        if r['kind'] != d['kind']:
+            notes.append(f'类型不对 {title}：报告“{r["text"]}”')
+        if d['kind'] == 'lean' and r['kind'] == 'lean':
+            angle.append(abs(r['value'] - d['angle']))
+            way.append(abs(math.remainder(r['detail'][4] - d['toward'], 360.0)))
+        if d['kind'] in ('tree', 'sheet') and r['kind'] == d['kind']:
+            along.append(abs(r['detail'][6] - d['at']))
+        if d['kind'] == 'wires' and r['kind'] == 'wires' and round(r['value']) != len(d['wires']):
+            notes.append(f'根数不对 {title}：报告“{r["text"]}”，实际断了 {len(d["wires"])} 根')
+        notes += [f'多报 {title}：报告“{k["text"]}”' for k in near if k is not r]
+    extra = {i: v for i, v in got.items() if not (i in site.spans and {site.spans[i].a, site.spans[i].b} & down)}       # 杆子倒了，连着的导线跟着落地，报不报都行
+    notes += [f'误报 {i}：报告“{r["text"]}”' for i, v in extra.items() for r in v]
+    unseen = report.get('unseen', [])
+    notes += [f'没看清 {i}' for i in unseen]
+    total = len(truth['damage'])
+    print(f'{report["site"]}：{len(site.poles)} 基杆、{len(site.spans)} 档；有问题的 {total} 处报出 {found} 处，类型对的 {named} 处，漏 {total - found} 处，误报 {len(extra)} 处，没看清 {len(unseen)} 处；用时 {report["seconds"]:.0f} s')
+    if angle:
+        print(f'歪杆：角度平均差 {sum(angle) / len(angle):.1f} 度，最多 {max(angle):.1f} 度；方向平均差 {sum(way) / len(way):.0f} 度' + (f'；树、异物的位置平均差 {sum(along) / len(along):.1f} m' if along else ''))
+    return notes, total - named + len(extra) + len(unseen)
+
+
+def score_yard(report, truth, site):
+    """变电站：每处接头、每相刀闸、每个开关、每块表各一条。拿真的温度、角度、读数按同样的判据判一遍，等级要一样"""
+    rules = {}
+    for name in ('thermal', 'yard'):
+        with open(os.path.join(get_package_share_directory('uav_perception'), 'config', name + '.yaml'), encoding='utf-8') as f:
+            rules[name] = yaml.safe_load(f)
+    want = {}
+    for i, t in truth['joints'].items():
+        table = rules['thermal']['bushing' if site.joints[i].kind == 'bushing' else 'clamp']
+        want[i, 'temperature'] = (judge_clamp(t, [truth['joints'][k] for k in site.three(i)], truth['ambient'], table)[0], f'{t} 度', t)
+    for i, turn in truth['switches'].items():
+        want[i, 'switch'] = (yard.judge_switch(turn, site.expected[site.joints[i].device], rules['yard'])[0], f'转了 {turn} 度', 0.5 * sum(turn))
+    for i, state in truth['breakers'].items():
+        want[i, 'switch'] = (NORMAL if state == site.expected[i] else CRITICAL, {'closed': '合着', 'open': '分着'}[state], None)
+    for i, value in truth['meters'].items():
+        want[i, 'meter'] = (yard.judge_meter(site, i, value, rules['yard'], truth['meters'].get(f'{site.meters[i].device}-oil'))[0], f'{value}', value)
+    got = {(r['item'], r['task']): r for r in report['results']}
+    if set(site.bays) - {r['area'] for r in report['results']}:       # 只看了几个间隔
+        want = {k: v for k, v in want.items() if k in got}
+    notes, heat, angle, dial = [], [], [], []
+    bad = found = missed = wrong = other = unseen = 0
+    for key, (level, words, value) in want.items():
+        r = got.get(key)
+        title = f'{key[0]} {TASK_TITLES[key[1]]}'
+        bad += level != NORMAL
+        if r is None or r['level'] == UNKNOWN:
+            unseen += 1
+            notes.append(f'没看成 {title}：{r["text"] if r else "报告里没有"}（实际：{words}）')
+            continue
+        if value is not None:
+            if key[1] == 'temperature':
+                heat.append(abs(r['value'] - value))
+            elif key[1] == 'switch':
+                angle.append(abs(r['value'] - value))
+            else:
+                low, high = site.scales[site.meters[key[0]].kind]['range']
+                dial.append(100.0 * abs(r['value'] - value) / (high - low))
+        if level != NORMAL and r['level'] != NORMAL:
+            found += 1
+        missed += level != NORMAL and r['level'] == NORMAL
+        wrong += level == NORMAL and r['level'] != NORMAL
+        other += level != NORMAL and r['level'] not in (NORMAL, level)
+        if r['level'] != level:
+            notes.append(f'{"漏报" if r["level"] == NORMAL else "误报" if level == NORMAL else "等级不对"} {title}：报告“{r["text"]}”，{LEVEL_TITLES[r["level"]]}；实际 {words}，{LEVEL_TITLES[level]}')
+    print(f'{report["site"]}：{len(want)} 项，有问题的 {bad} 处报出 {found} 处，漏 {missed} 处，误报 {wrong} 处，等级不对 {other} 处，没看成 {unseen} 项；用时 {report["seconds"]:.0f} s')
+    for name, errors, unit in (('测温', heat, '度'), ('刀闸角度', angle, '度'), ('读表（占量程）', dial, '%')):
+        if errors:
+            print(f'{name}误差：平均 {sum(errors) / len(errors):.2f} {unit}，最大 {max(errors):.2f} {unit}')
+    return notes, missed + wrong + other + unseen
+
+
 def main():
     parser = argparse.ArgumentParser(description='仿真里给巡检报告打分')
     parser.add_argument('report')
@@ -172,7 +263,7 @@ def main():
     with open(args.truth, encoding='utf-8') as f:
         truth = yaml.safe_load(f)
     site = load_site(args.site)
-    notes, bad = {'solar': score_modules, 'turbine': score_blades}.get(site.kind, score_items)(report, truth, site)
+    notes, bad = {'solar': score_modules, 'turbine': score_blades, 'feeder': score_feeder, 'yard': score_yard}.get(site.kind, score_items)(report, truth, site)
     for n in notes:
         print('  ' + n)
     return 0 if bad == 0 else 1
