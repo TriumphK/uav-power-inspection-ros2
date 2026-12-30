@@ -1,0 +1,1 @@
+--epochs 150 --painted 0.2 --seed 3

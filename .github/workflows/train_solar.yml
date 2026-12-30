@@ -1,0 +1,27 @@
+# 训练光伏、叶片的小网络，把模型用 base64 打在日志里
+name: train_solar
+
+on:
+  push:
+    branches: [scenes2]
+    paths: ['ci/train_solar.txt']
+
+jobs:
+  solar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: deps
+        run: |
+          python3 -m venv /tmp/v && . /tmp/v/bin/activate
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy opencv-python-headless onnx pyyaml
+          git clone -q https://github.com/RaptorMaps/InfraredSolarModules /tmp/ism && git -C /tmp/ism checkout -q 88e2d1febbcefe401c17ec80b8973f36a02a1653
+          mkdir /tmp/data && unzip -q /tmp/ism/*.zip -d /tmp/data && ls /tmp/data
+      - name: train
+        run: |
+          . /tmp/v/bin/activate
+          export PYTHONPATH=$PWD/uav_perception:$PWD/uav_sites:$PWD/uav_landing
+          python3 uav_perception/scripts/train_solar.py /tmp/data/InfraredSolarModules --output /tmp/solar.onnx $(cat ci/train_solar.txt)
+          ls -la /tmp/solar.onnx; echo MODEL_BEGIN; gzip -9c /tmp/solar.onnx | base64 -w 200; echo MODEL_END
