@@ -1,0 +1,41 @@
+newmtl skin_head
+Ka 1.000 1.000 1.000
+Kd 1.000 1.000 1.000
+Ks 0.1 0.1 0.1
+Ns 20
+map_Kd person_skin.jpg
+
+newmtl skin_hands
+Ka 1.000 1.000 1.000
+Kd 1.000 1.000 1.000
+Ks 0.1 0.1 0.1
+Ns 20
+map_Kd person_skin.jpg
+
+newmtl skin_body
+Ka 1.000 1.000 1.000
+Kd 1.000 1.000 1.000
+Ks 0.1 0.1 0.1
+Ns 20
+map_Kd person_skin.jpg
+
+newmtl jeans
+Ka 1.000 1.000 1.000
+Kd 1.000 1.000 1.000
+Ks 0.1 0.1 0.1
+Ns 20
+map_Kd person_jeans.jpg
+
+newmtl shirt
+Ka 1.000 1.000 1.000
+Kd 1.000 1.000 1.000
+Ks 0.1 0.1 0.1
+Ns 20
+map_Kd person_shirt.jpg
+
+newmtl hair
+Ka 0.090 0.070 0.060
+Kd 0.090 0.070 0.060
+Ks 0.1 0.1 0.1
+Ns 20
+
