@@ -1,0 +1,20 @@
+# 风机场景：叶片真的停在哪里、有哪些缺陷。只给仿真和打分用，巡检程序不读这个文件
+ambient: 16.0
+yaw: 185.0              # 机头真的朝哪边，和风机自己报的差 5 度
+azimuth: 64.0           # 第一片叶片真的停在哪里
+sky: [0.50, 0.68, 0.92]
+ground: [0.38, 0.42, 0.26]
+
+# r 离轮毂中心多远 m；at：leading 前缘，trailing 后缘，suction 背风面，pressure 迎风面；x 是面上离前缘多远（弦长的几分之几）
+# 尺寸单位 m。erosion 腐蚀、涂层脱落；crack 裂纹，angle 是和叶片方向的夹角；burn 雷击；oil 油污
+blades:
+  A:
+    - {kind: erosion, r: 33.6, at: leading, length: 0.70, width: 0.16}
+    - {kind: crack, r: 13.0, at: pressure, x: 0.45, length: 0.36, angle: 80.0}
+  B:
+    - {kind: burn, r: 36.4, at: suction, x: 0.40, length: 0.26, width: 0.24}
+    - {kind: erosion, r: 27.0, at: leading, length: 0.36, width: 0.13}
+  C:
+    - {kind: oil, r: 6.2, at: suction, x: 0.45, length: 2.60, width: 0.40}
+    - {kind: crack, r: 21.5, at: trailing, length: 0.80, angle: 5.0}
+    - {kind: erosion, r: 17.5, at: pressure, x: 0.30, length: 0.26, width: 0.19}

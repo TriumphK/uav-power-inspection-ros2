@@ -3,7 +3,7 @@
 <package format="3">
   <name>uav_sites</name>
   <version>0.1.0</version>
-  <description>站点描述：输电线路、供电小室的布置，停机坪在哪里</description>
+  <description>站点描述：输电线路、供电小室、光伏方阵、风机的布置，停机坪在哪里</description>
   <maintainer email="1327935436@qq.com">zk</maintainer>
   <license>GPL-3.0-only</license>
 

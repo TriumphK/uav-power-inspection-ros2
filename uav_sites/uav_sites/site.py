@@ -24,6 +24,7 @@ class Pad:
 @dataclass
 class WorldMap:
     indoor: bool = False
+    weave: bool = False     # 障碍物上下左右都有，飞的时候从中间穿过去，不用非得从上面翻
     fence: list = field(default_factory=lambda: [-1e3, -1e3, 0.0, 1e3, 1e3, 120.0])
     ceiling: float = 1e6
     capsules: list = field(default_factory=list)
@@ -37,12 +38,16 @@ class WorldMap:
         self.boxes.append({'c': [round(float(v), 4) for v in center], 'h': [round(float(v), 4) for v in half],
                            'yaw': round(float(yaw), 6), 'keep': float(keep), 'name': name})
 
-    def save(self, path):
-        data = {'indoor': self.indoor, 'fence': [float(v) for v in self.fence], 'ceiling': float(self.ceiling),
+    def text(self):
+        """uav_core/map_loader.hpp 认得的 YAML"""
+        data = {'indoor': self.indoor, 'weave': self.weave, 'fence': [float(v) for v in self.fence], 'ceiling': float(self.ceiling),
                 'capsules': self.capsules, 'boxes': self.boxes}
+        return yaml.safe_dump(data, allow_unicode=True, default_flow_style=None, sort_keys=False)
+
+    def save(self, path):
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, 'w', encoding='utf-8') as f:
-            yaml.safe_dump(data, f, allow_unicode=True, default_flow_style=None, sort_keys=False)
+            f.write(self.text())
 
     def margin(self, p):
         """离安全距离还有多少余量，负的就是太近。和 uav_core 里的 WorldMap::margin 算法相同"""
@@ -77,12 +82,14 @@ def read_pads(data):
 
 
 def load_site(path):
-    """读站点配置，type 是 line 返回 LineSite，是 station 返回 StationSite"""
+    """读站点配置，按 type 返回 LineSite、StationSite、SolarSite 或者 TurbineSite"""
     from uav_sites.line import LineSite
+    from uav_sites.solar import SolarSite
     from uav_sites.station import StationSite
+    from uav_sites.turbine import TurbineSite
     with open(path, encoding='utf-8') as f:
         data = yaml.safe_load(f)
-    kinds = {'line': LineSite, 'station': StationSite}
+    kinds = {k.kind: k for k in (LineSite, StationSite, SolarSite, TurbineSite)}
     if data.get('type') not in kinds:
-        raise ValueError(f'{path} 里的 type 要写 line 或者 station')
+        raise ValueError(f'{path} 里的 type 要写 {"、".join(kinds)} 里的一个')
     return kinds[data['type']](data)

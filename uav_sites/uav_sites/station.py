@@ -53,6 +53,10 @@ class StationSite:
         ---map() 给避碰和规划用，views() 是每个房间要停下来看的点
     """
 
+    kind = 'station'
+    indoor = True
+    camera = {'gimbal': False, 'front_fov': 0.873}      # 前面的相机要不要云台，看多宽 rad
+
     def __init__(self, data):
         self.name = data['name']
         self.data = data
@@ -191,3 +195,7 @@ class StationSite:
         x, y = room.door[0], room.door[1] + inward * 0.9
         base = inward * math.pi / 2.0
         return [{'position': [x, y, self.height], 'yaw': base + a} for a in (0.75, -0.75)]
+
+    def fleet_params(self):
+        """编队管理的参数：室内飞得低、靠得近、走得慢"""
+        return {'height': self.height, 'spacing': 1.2, 'speed': 0.8, 'shift_speed': 0.6, 'tail': 1.0}

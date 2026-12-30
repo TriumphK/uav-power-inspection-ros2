@@ -49,7 +49,7 @@ def topic(ros, gz, ros_type, gz_type, direction='GZ_TO_ROS', lazy=False):
             'direction': direction, 'lazy': lazy}
 
 
-def write_bridges(folder, uavs, platforms, flight):
+def write_bridges(folder, uavs, platforms, flight, gimbal=False):
     """
         写桥接配置，返回 (控制用的, [每架相机用的])
         ---相机的话题是 lazy 的：没有节点订阅时不桥接，Gazebo 也就不渲染这个相机
@@ -61,6 +61,9 @@ def write_bridges(folder, uavs, platforms, flight):
             array = ('ros_gz_interfaces/msg/Float32Array', 'gz.msgs.Float_V')
             main += [topic(f'/uav{i}/gz/setpoint', f'/model/uav{i}/autopilot/setpoint', *array, 'ROS_TO_GZ'),
                      topic(f'/uav{i}/gz/state', f'/model/uav{i}/autopilot/state', *array)]
+        if gimbal:
+            main += [topic(f'/uav{i}/gimbal/command', f'/model/uav{i}/gimbal/command', 'std_msgs/msg/Float32', 'gz.msgs.Float', 'ROS_TO_GZ'),
+                     topic(f'/uav{i}/gimbal/state', f'/model/uav{i}/gimbal/state', 'sensor_msgs/msg/JointState', 'gz.msgs.Model')]
     for name in platforms:
         main += [topic(f'/{name}/odom', f'/model/{name}/odometry', 'nav_msgs/msg/Odometry', 'gz.msgs.Odometry'),
                  topic(f'/{name}/cmd_vel', f'/model/{name}/cmd_vel', 'geometry_msgs/msg/Twist', 'gz.msgs.Twist', 'ROS_TO_GZ')]

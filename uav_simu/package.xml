@@ -3,7 +3,7 @@
 <package format="3">
   <name>uav_simu</name>
   <version>0.1.0</version>
-  <description>仿真：室外线路和室内供电小室两个 Gazebo 场景，会走的降落平台，不用 Gazebo 的快速仿真</description>
+  <description>仿真：输电线路、供电小室、光伏电站、风机四个 Gazebo 场景，会走的降落平台，不用 Gazebo 的快速仿真</description>
   <maintainer email="1327935436@qq.com">zk</maintainer>
   <license>GPL-3.0-only</license>
 

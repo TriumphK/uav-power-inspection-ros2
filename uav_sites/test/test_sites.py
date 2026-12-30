@@ -1,11 +1,13 @@
 import math
 import os
 
+import numpy as np
 import pytest
 import yaml
 
 from uav_sites import load_site
 from uav_sites.panels import PANELS, describe, differences
+from uav_sites.turbine import blade_offset
 
 CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
 
@@ -14,7 +16,7 @@ def site(name):
     return load_site(os.path.join(CONFIG, name))
 
 
-@pytest.mark.parametrize('name', ['line_220kv.yaml', 'power_station.yaml'])
+@pytest.mark.parametrize('name', ['line_220kv.yaml', 'power_station.yaml', 'solar_farm.yaml', 'wind_turbine.yaml'])
 def test_pads(name):
     """停机坪不能和障碍物太近"""
     s = site(name)
@@ -22,6 +24,7 @@ def test_pads(name):
     assert len(s.pads) >= 4
     for p in s.pads:
         assert m.margin([p.position[0], p.position[1], 1.0]) > 0.3
+    assert isinstance(s.fleet_params(), dict) and set(s.camera) == {'gimbal', 'front_fov'}
 
 
 @pytest.mark.parametrize('uavs', [2, 3, 4, 5])
@@ -93,6 +96,103 @@ def test_panel_words():
     state = dict(normal, alarm=True, knob='local')
     assert len(differences('switch', state, normal)) == 2
     assert '就地' in describe('switch', state)
+
+
+@pytest.mark.parametrize('uavs', [1, 2, 3, 4, 5])
+def test_solar_sweeps(uavs):
+    """每一排都有人看，飞的地方离支架够远；相机正对着板面"""
+    s = site('solar_farm.yaml')
+    m = s.map()
+    rows = set()
+    for y, z, x0, x1, seen in s.sweeps(uavs):
+        assert len(seen) == min(uavs, s.rows)
+        rows |= set(seen)
+        for k, row in enumerate(seen):          # 编队的中心和每一排的航线对得上
+            lane = s.lane(row)
+            assert lane == pytest.approx((y + (k - 0.5 * (len(seen) - 1)) * s.pitch, z))
+            assert all(m.margin([x, *lane]) > 1.0 for x in (x0, x1, 0.5 * (x0 + x1)))
+    assert rows == set(range(1, s.rows + 1))
+    for name in ('1-1-D1', '3-2-U14', '6-2-U28'):
+        p, yaw, pitch = s.view_of(name, s.closeup)
+        look = [math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), -math.sin(pitch)]
+        assert [p[i] + s.closeup * look[i] for i in range(3)] == pytest.approx(s.modules[name].center, abs=1e-6)
+        assert m.margin(p) > 0.2
+
+
+def test_solar_modules():
+    s = site('solar_farm.yaml')
+    assert len(s.modules) == s.rows * s.per_row * 2 * s.columns
+    assert len(s.string_modules('4-2-U')) == s.columns
+    assert s.titles()['2-1-U15'] == '第 2 排 1 号架上串第 15 块'
+    hot, cool = s.output(850.0, 65.0), s.output(850.0, 25.0)        # 越热发得越少
+    assert 0.0 < hot < cool == pytest.approx(0.85 * s.power)
+
+
+@pytest.mark.parametrize('yaw, azimuth', [(180.0, 60.0), (187.0, 66.0), (172.0, 53.0)])
+def test_turbine_legs(yaw, azimuth):
+    """沿叶片飞的四段都离叶片、塔筒够远，叶根到叶尖都看得到；三架飞同一段时离得够远"""
+    s = site('wind_turbine.yaml')
+    rotor = s.rotor(math.radians(yaw), math.radians(azimuth))
+    m = s.map(rotor)
+    legs = {b: s.legs(rotor, b, m) for b in s.blades}
+    low, high = s.reach()
+    for b in s.blades:
+        assert len(legs[b]) == 4 and not any(leg.missed for leg in legs[b])
+        for leg in legs[b]:
+            for k in range(11):
+                p = rotor.at(b, leg.start + (leg.end - leg.start) * k / 10.0, leg.view, leg.distance)
+                assert m.margin(p) > 0.8 and p[2] > 10.0
+            assert min(leg.start, leg.end) == pytest.approx(low, abs=0.1) and high < max(leg.start, leg.end) < s.radius + 0.6
+            assert -0.95 < leg.pitch < 1.0       # 云台转得到
+    for i in range(4):
+        for k in range(11):
+            p = [rotor.at(b, legs[b][i].start + (legs[b][i].end - legs[b][i].start) * k / 10.0, legs[b][i].view, legs[b][i].distance) for b in s.blades]
+            assert min(math.dist(p[0], p[1]), math.dist(p[0], p[2]), math.dist(p[1], p[2])) > 10.0
+
+
+def test_turbine_offset():
+    """叶片偏了一点：从几个方向各量一次，合起来就知道真的在哪里；只量过一个方向时别的方向说不准"""
+    s = site('wind_turbine.yaml')
+    guess, real = s.rotor(3.2, 1.1), s.rotor(3.2, 1.1, {'B': (0.3, -0.2, 0.012, 0.02)})
+    marks = []
+    for view in (135.0, 45.0, 315.0, 225.0):
+        right = guess.at('B', 0.0, view, 0.0, 1.0) - guess.at('B', 0.0)
+        a, b = [float((real.at('B', r) - guess.at('B', r)) @ right) for r in (10.0, 0.5 * s.radius)]
+        marks.append((view, b, (b - a) / (0.5 * s.radius - 10.0)))
+    fixed = s.rotor(3.2, 1.1, {'B': blade_offset(marks, 0.0)})
+    for r in (2.0, 20.0, 38.0):
+        assert math.dist(fixed.at('B', r), real.at('B', r)) < 0.02 and math.dist(fixed.at('A', r), guess.at('A', r)) < 1e-9
+    assert blade_offset(marks[:1], 45.0) is None and blade_offset(marks[:1], 315.0) is not None and blade_offset([], 0.0) is None
+    p = real.at('B', 12.0, 30.0, 1.5)
+    assert math.dist(real.place('B', real.local('B', p)), p) < 1e-9
+    o, b, n, k = real.line('B')
+    assert abs(b @ n) < 1e-9 and np.allclose(np.cross(b, n), k)
+
+
+def test_turbine_behind_tower():
+    """一片正好朝下偏了 30 度也飞得过去；看不到的地方要记下来，不能不吭声"""
+    s = site('wind_turbine.yaml')
+    rotor = s.rotor(None, math.radians(0.0))
+    m = s.map(rotor)
+    low, high = s.reach()
+    for b in s.blades:
+        for leg in s.legs(rotor, b, m):
+            seen = 0.0 if leg.start is None else abs(leg.end - leg.start)
+            assert seen + sum(b - a for a, b in leg.missed) > high - low - 1.3
+
+
+def test_turbine_before_look():
+    """没有看准叶片停在哪里之前，叶轮扫过的地方都不许进，观察点进得去"""
+    s = site('wind_turbine.yaml')
+    m = s.map()
+    p, yaw = s.observe_point()
+    assert m.margin(p) > 5.0
+    rotor = s.rotor()
+    for k in range(12):
+        a = 2.0 * math.pi * k / 12.0
+        assert m.margin(list(rotor.hub + 0.7 * s.radius * (math.cos(a) * rotor.w + math.sin(a) * rotor.q))) < 0.0
+    look = rotor.hub - p
+    assert math.atan2(look[1], look[0]) == pytest.approx(yaw, abs=0.02)
 
 
 def test_map_file(tmp_path):

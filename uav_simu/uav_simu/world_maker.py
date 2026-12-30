@@ -78,7 +78,7 @@ def facing(point, yaw):
 
 
 class WorldMaker:
-    """公用的部分：停机坪、会走的平台、光照、写文件。线路和小室各写自己的 build"""
+    """公用的部分：停机坪、会走的平台、地面、光照、写文件。每种场景各写自己的 build"""
 
     camera_pose = '-12 -10 8 0 0.4 0.7'
     sky = (0.62, 0.74, 0.90)
@@ -165,17 +165,48 @@ class WorldMaker:
 </plugin>
 </model>"""
 
-    def add_ground(self, color, repeat=0.0, texture=None):
-        """地面。repeat 是贴图多少米重复一次"""
+    def add_ground(self, color, repeat=0.0, texture=None, heat=None):
+        """地面。repeat 是贴图多少米重复一次，heat 是温度"""
         size = 600.0
         plate = Mesh()
         half = 0.5 * size
         plate.quad([-half, -half, 0], [half, -half, 0], [half, half, 0], [-half, half, 0])
         if texture:
             plate.uvs = [(u * size / repeat, v * size / repeat) for u, v in plate.uvs]
-        look = visual('ground', [0] * 6, mesh(self.save_mesh('ground.obj', plate)), paint(color, 0.0, texture), shadows=False)
+        look = visual('ground', [0] * 6, mesh(self.save_mesh('ground.obj', plate)), paint(color, 0.0, texture), heat=heat, shadows=False)
         plane = '<geometry><plane><normal>0 0 1</normal><size>600 600</size></plane></geometry>'
         self.models.append(static_model('ground', [look, collision('ground', [0] * 6, plane, 1.0)]))
+
+    @staticmethod
+    def grass(color, size=512):
+        """草地：几层粗细不同的噪声叠起来，能无缝拼接"""
+        rng = np.random.default_rng(4)
+        value = np.zeros((size, size), np.float32)
+        for cells, weight in ((8, 0.5), (32, 0.3), (128, 0.35), (256, 0.25)):
+            tile = rng.random((cells, cells)).astype(np.float32)
+            wrapped = np.pad(tile, 1, mode='wrap')
+            scale = size // cells
+            value += weight * cv2.resize(wrapped, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)[scale:-scale, scale:-scale]
+        value = (value - value.mean()) / value.std()
+        rgb = np.asarray(color, np.float32)[None, None] * (1.0 + 0.16 * value[..., None])
+        rgb[..., 0] += 0.02 * value
+        return (np.clip(rgb, 0.0, 1.0) * 255).astype(np.uint8)[..., ::-1]
+
+    def add_trees(self):
+        """围栏外面的树，只是背景"""
+        rng = np.random.default_rng(7)
+        x0, y0, _, x1, y1, _ = [float(v) for v in self.site.data['fence']]
+        trunks, crowns = Mesh(), Mesh()
+        for _ in range(46):
+            x, side = rng.uniform(x0 - 40, x1 + 40), 1.0 if rng.random() < 0.5 else -1.0
+            y = (y1 if side > 0 else y0) + side * rng.uniform(6.0, 60.0)
+            h, r = rng.uniform(5.0, 10.0), rng.uniform(1.6, 2.8)
+            trunks.lathe([(0.16, 0.35 * h), (0.22, 0.0)], (x, y, 0.0), 6)
+            for top, bottom, wide in ((1.0, 0.62, 0.6), (0.82, 0.42, 0.8), (0.62, 0.22, 1.0)):
+                crowns.lathe([(0.0, top * h), (wide * r, bottom * h), (0.0, bottom * h)], (x, y, 0.0), 9)
+        self.models.append(static_model('trees', [
+            visual('trunks', [0] * 6, mesh(self.save_mesh('trunks.obj', trunks)), paint([0.32, 0.24, 0.16]), shadows=False),
+            visual('crowns', [0] * 6, mesh(self.save_mesh('crowns.obj', crowns)), paint([0.17, 0.33, 0.15]), shadows=False)]))
 
     # ---------- 写文件 ----------
     def build(self):
@@ -283,37 +314,6 @@ class LineWorld(WorldMaker):
         parts += [visual('live', [0] * 6, mesh(self.save_mesh('live.obj', live)), paint([0.30, 0.31, 0.33], 0.4), heat=float(self.scene['conductor'])),
                   visual('ground', [0] * 6, mesh(self.save_mesh('ground_wire.obj', ground)), paint([0.42, 0.42, 0.42], 0.4))]
         self.models.append(static_model('wires', parts))
-
-    @staticmethod
-    def grass(color, size=512):
-        """草地：几层粗细不同的噪声叠起来，能无缝拼接"""
-        rng = np.random.default_rng(4)
-        value = np.zeros((size, size), np.float32)
-        for cells, weight in ((8, 0.5), (32, 0.3), (128, 0.35), (256, 0.25)):
-            tile = rng.random((cells, cells)).astype(np.float32)
-            wrapped = np.pad(tile, 1, mode='wrap')
-            scale = size // cells
-            value += weight * cv2.resize(wrapped, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)[scale:-scale, scale:-scale]
-        value = (value - value.mean()) / value.std()
-        rgb = np.asarray(color, np.float32)[None, None] * (1.0 + 0.16 * value[..., None])
-        rgb[..., 0] += 0.02 * value
-        return (np.clip(rgb, 0.0, 1.0) * 255).astype(np.uint8)[..., ::-1]
-
-    def add_trees(self):
-        """围栏外面的树，只是背景"""
-        rng = np.random.default_rng(7)
-        x0, y0, _, x1, y1, _ = [float(v) for v in self.site.data['fence']]
-        trunks, crowns = Mesh(), Mesh()
-        for _ in range(46):
-            x, side = rng.uniform(x0 - 40, x1 + 40), 1.0 if rng.random() < 0.5 else -1.0
-            y = (y1 if side > 0 else y0) + side * rng.uniform(6.0, 60.0)
-            h, r = rng.uniform(5.0, 10.0), rng.uniform(1.6, 2.8)
-            trunks.lathe([(0.16, 0.35 * h), (0.22, 0.0)], (x, y, 0.0), 6)
-            for top, bottom, wide in ((1.0, 0.62, 0.6), (0.82, 0.42, 0.8), (0.62, 0.22, 1.0)):
-                crowns.lathe([(0.0, top * h), (wide * r, bottom * h), (0.0, bottom * h)], (x, y, 0.0), 9)
-        self.models.append(static_model('trees', [
-            visual('trunks', [0] * 6, mesh(self.save_mesh('trunks.obj', trunks)), paint([0.32, 0.24, 0.16]), shadows=False),
-            visual('crowns', [0] * 6, mesh(self.save_mesh('crowns.obj', crowns)), paint([0.17, 0.33, 0.15]), shadows=False)]))
 
 
 class StationWorld(WorldMaker):
@@ -451,7 +451,10 @@ def panel_picture(cabinet, state, density=300):
 
 def make_world(site, scene_file, out, meshes, drones=(), **options):
     """生成场景，返回 (场景文件, 视角)"""
+    from uav_simu.solar_world import SolarWorld
+    from uav_simu.turbine_world import TurbineWorld
     with open(scene_file, encoding='utf-8') as f:
         scene = yaml.safe_load(f)
-    maker = (LineWorld if hasattr(site, 'towers') else StationWorld)(site, scene, out, meshes, **options)
+    makers = {'line': LineWorld, 'station': StationWorld, 'solar': SolarWorld, 'turbine': TurbineWorld}
+    maker = makers[site.kind](site, scene, out, meshes, **options)
     return maker.save(drones), maker.camera_pose
