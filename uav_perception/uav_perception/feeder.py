@@ -342,13 +342,18 @@ class FeederScan:
         if not parts:
             return []
         at = float(np.mean([self.places[item][i][1] for i in parts]))
-        good = {'item': item, 'kind': '', 'level': NORMAL, 'at': at, 'position': self.site.middle(item), 'chance': float(min(v[WIRES] for v in parts.values())), 'part': min(parts), 'text': '三根线都在，上面没有东西'}
-        return self.judge_span(span, parts, set()) or [good]
+        found = self.judge_span(span, parts, set(), need=min(self.rules['gap'], len(parts)))       # 离得近，一眼只拍得到一两小段
+        if found:
+            return found
+        sure = float(min(v[WIRES] for v in parts.values()))
+        good = {'item': item, 'kind': '', 'level': NORMAL, 'at': at, 'position': self.site.middle(item), 'chance': sure, 'part': min(parts), 'text': '三根线都在，上面没有东西'}
+        return [good if sure >= self.rules['chance'] else dict(good, level=UNKNOWN, text='没有看清')]
 
-    def judge_span(self, span, parts, down, pulled=None):
+    def judge_span(self, span, parts, down, pulled=None, need=None):
         """
             一档：先看有没有树、有没有挂东西，再看线少没少
             ---down 是倒了、断了的杆子：线已经落地了，原来的位置上看到的树多半是背后的，要很有把握才算
+            ---need 是连着几小段都少线才算
             ---pulled 是每一小段偏了几米：偏得多的，线已经快出小图了，少不少看不准，不拿来判断断线
         """
         fallen = span.a in down or span.b in down
@@ -367,7 +372,7 @@ class FeederScan:
             return out                  # 杆子倒了，线跟着落地，在杆子那一条里说
         few = [i for i, v in sorted(parts.items()) if i not in blocked and v[WIRES] < limit and (pulled is None or pulled[i] < self.rules['pulled'])]
         for group in runs(few):
-            if len(group) < min(self.rules['gap'], len(places)):
+            if len(group) < (need or min(self.rules['gap'], len(places))):
                 continue
             left = np.mean([parts[i][:WIRES + 1] for i in group], 0)
             gone = WIRES - int(np.argmax(left))

@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from uav_simu.shapes import Mesh
-from uav_simu.world_maker import WorldMaker, box, collision, cylinder, mesh, paint, sphere, static_model, visual
+from uav_simu.world_maker import WorldMaker, box, collision, cylinder, mesh, nums, paint, sphere, static_model, visual
 
 """
     预制舱式储能站。舱按站点配置现算；哪里热、哪扇门开着、哪个舱冒烟，按 config/storage_station_scene.yaml
@@ -180,7 +180,7 @@ class StorageWorld(WorldMaker):
         toward = math.atan2(self.wind[1], self.wind[0]) if math.hypot(*self.wind[:2]) > 0.1 else math.radians(float(smoke['toward']))
         root = np.array([u.x, u.y, 0.0]) + [float(v) for v in smoke['from']]
         ahead, aside = np.array([math.cos(toward), math.sin(toward), 0.0]), np.array([-math.sin(toward), math.cos(toward), 0.0])
-        shapes, parts = [self.save_mesh(f'puff_{k}.obj', puff_mesh(k)) for k in range(4)], []
+        shapes, parts, glow = [self.save_mesh(f'puff_{k}.obj', puff_mesh(k)) for k in range(4)], [], float(smoke.get('glow', 0.7))
         for i in range(90):
             t = (i + 0.5) / 90.0
             wide = 0.35 + 2.3 * t ** 0.8                # 烟柱多粗
@@ -190,6 +190,10 @@ class StorageWorld(WorldMaker):
             tone = rng.uniform(0.66, 0.86)
             clear = 0.74 + 0.19 * t + rng.uniform(-0.03, 0.03)
             look = visual(f'puff_{i}', [*c, *rng.uniform(-3.1, 3.1, 3)], mesh(shapes[i % 4], [r, r, 0.8 * r]), paint([tone, tone, 0.985 * tone], 0.0), shadows=False)
+            # 越透明的东西，Gazebo 算出来的漫反射越暗，淡淡的烟会变成黑的，所以自己加一点亮度
+            own = glow * tone * (1.0 - clear)
+            look = look.replace('</material>', f'<emissive>{nums([own] * 3)} 1</emissive></material>')
+            # 4：热像仪看不到它，见 uav_description/sdf/parts.xacro
             parts.append(look.replace('</visual>', f'<transparency>{clear:.3f}</transparency><visibility_flags>4</visibility_flags></visual>'))
         self.models.append(static_model('smoke', parts))
         self.truth['smoke'] = {'unit': u.id, 'toward': round(math.degrees(toward), 1)}

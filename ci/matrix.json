@@ -1,3 +1,3 @@
-[{"name": "馈线 3 架", "run": "scan", "env": "KIND=feeder UAVS=3 IMGS=24"},
- {"name": "变电站 3 架", "run": "scan", "env": "KIND=yard UAVS=3 IMGS=30"},
- {"name": "储能站看一眼", "run": "peek", "env": "WORLD=storage SITE=storage_station SPOTS='62.5,25.5,8/135/36 29.7,41.6,11/-20/18 42.5,14.5,8/-45/36 9.5,38.5,8/-45/36'"}]
+[{"name": "烟 0.4", "run": "peek", "env": "WORLD=storage SITE=storage_station GLOW=0.4 SPOTS='62.5,25.5,8/135/36 29.7,41.6,11/-20/18'"},
+ {"name": "烟 0.8", "run": "peek", "env": "WORLD=storage SITE=storage_station GLOW=0.8 SPOTS='62.5,25.5,8/135/36 29.7,41.6,11/-20/18'"},
+ {"name": "烟 1.2", "run": "peek", "env": "WORLD=storage SITE=storage_station GLOW=1.2 SPOTS='62.5,25.5,8/135/36 29.7,41.6,11/-20/18'"}]

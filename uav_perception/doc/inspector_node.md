@@ -8,6 +8,8 @@
 ros2 service call /uav1/inspect uav_interfaces/srv/Inspect "{area: hv, items: [G01, G02], tasks: [temperature, cabinet]}"
 # 看面前有没有人
 ros2 service call /uav1/inspect uav_interfaces/srv/Inspect "{area: hv, tasks: [person]}"
+# 变电站场景里，云台往下 45 度，用长焦读一块表，顺便看旁边的分合指示牌
+ros2 service call /uav1/inspect uav_interfaces/srv/Inspect "{area: '131', items: [131-sf6], tasks: [meter, lamp], pitch: 0.785}"
 # 光伏场景里，云台往下 60 度，开始边飞边看第 1 排；飞完以后 on 改成 false，别的一样，再发一次
 ros2 service call /uav1/scan uav_interfaces/srv/Scan "{on: true, area: '1', items: ['1'], task: module, pitch: 1.047}"
 ```
@@ -15,6 +17,7 @@ ros2 service call /uav1/scan uav_interfaces/srv/Scan "{on: true, area: '1', item
 - 一次看几张图，结果取多数、取中位数，几张不一样就写“没看清”
 - 设备没有拍全、标识牌没认到、停不稳，也是“没看清”，不会当成正常
 - 测温只给温度。热不热要和别的相、别的柜子比，由[巡检程序](../../uav_inspection/README.md)判断
+- 看表（`meter`、`lamp`）用长焦，别的都用广角；要用哪个相机才订阅哪个
 - 有云台时，先转到请求里的角度，转到了才拍；照片是哪个角度拍的，按云台自己报的算，机身晃不影响
 - 边飞边看时，算得慢就跳过几张，总是看最新的。同样的请求可以多发，答复丢了就再要一次
 - 原图不回传，有问题的裁一张小图存在机载电脑上，答复里附一张更小的
@@ -24,7 +27,7 @@ ros2 service call /uav1/scan uav_interfaces/srv/Scan "{on: true, area: '1', item
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `id`、`site_file`、`folder`、`shots`、`save_normal` | | 见 [launch 的说明](inspector_launch.md) |
-| `front`、`thermal` | `config/` 里 | 可见光相机、热像仪装在机体的哪里（前、左、上）m |
+| `front`、`thermal`、`zoom` | `config/` 里 | 可见光相机、热像仪、长焦装在机体的哪里（前、左、上）m |
 | `gimbal` | `false` | 前面的相机装在会俯仰的云台上 |
 | `scan_limit` | `1800.0` | 边飞边看，最多多久没有人叫停就自己停 s |
 | `steady_speed` | `0.35` | 慢于多少 m/s 才拍 |
@@ -41,6 +44,7 @@ ros2 service call /uav1/scan uav_interfaces/srv/Scan "{on: true, area: '1', item
 | `gimbal/command` | 发 | `std_msgs/msg/Float32`，云台往下转多少 rad，和水平面的夹角 |
 | `gimbal/state` | 收 | `sensor_msgs/msg/JointState`，云台和机身的夹角 |
 | `front/image`、`front/camera_info` | 收 | 可见光，彩色 |
+| `zoom/image`、`zoom/camera_info` | 收 | 长焦，彩色，变电站才有 |
 | `thermal/image`、`thermal/camera_info` | 收 | 热像仪，`mono16`，每一级 0.01 K |
 | `odom` | 收 | 无人机的位姿 |
 

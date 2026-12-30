@@ -8,8 +8,9 @@ from uav_interfaces.msg import InspectionResult
 from uav_perception import feeder
 from uav_perception.thermal import NORMAL, UNKNOWN
 
-# 抵近的两个角度（绕着杆子转多少度，0 是线路右边正对着）：差 90 度，歪向哪边都看得出来
+# 抵近的两个角度（转多少度，0 是线路右边正对着）。杆子：差 90 度，歪向哪边都看得出来；一档：顺着线从前后两头看，三根线才分得开
 VIEWS = {'right': (-45.0, 45.0), 'left': (135.0, 225.0)}
+ALONG = {'right': (-72.0, 72.0), 'left': (108.0, 252.0)}
 
 
 class FeederMission(Mission):
@@ -118,7 +119,7 @@ class FeederMission(Mission):
         return feeder.unpack(r)['at'] if r is not None and r.kind in ('tree', 'sheet', 'wires') else None
 
     def stands(self, item, at, side):
-        return [self.site.view_of(item, turn, at) for turn in VIEWS[side]]
+        return [self.site.view_of(item, turn, at) for turn in (VIEWS if item in self.site.poles else ALONG)[side]]
 
     def look_close(self, uav, jobs):
         """一处看两个方向，都在线路的同一侧。返回看成了哪几处"""

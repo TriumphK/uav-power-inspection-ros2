@@ -148,6 +148,8 @@
           <near>0.05</near>
           <far>${far}</far>
         </clip>
+        <!-- 场景里标着 visibility_flags 4 的烟，热像仪看不到 -->
+        <visibility_mask>4294967291</visibility_mask>
       </camera>
       <plugin filename="gz-sim-thermal-sensor-system" name="gz::sim::systems::ThermalSensor">
         <min_temp>233.15</min_temp>

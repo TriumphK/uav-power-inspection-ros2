@@ -34,8 +34,8 @@ patrol:
   look: 10.0            # 机头往线路那边偏多少度
   pitch: 45.0           # 云台往下多少度
 closeup:                # 有问题的地方下降、靠近，换两个方向再看
-  height: 15.0
-  distance: 9.0
+  height: 17.0
+  distance: 12.0
 
 # 每一种问题要修多久 h，排抢修顺序用。自己估的，换成本单位的
 repair: {fallen: 4.0, broken: 5.0, missing: 4.0, lean: 1.5, wires: 2.0, tree: 1.0, sheet: 0.5}

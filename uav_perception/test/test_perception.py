@@ -596,6 +596,10 @@ def test_span_rules():
     parts[4] = np.array(two)
     found = scan.judge_span(span, parts, set())
     assert [(k['kind'], k['count']) for k in found] == [('wires', 2.0)]
+    scan.wires = {span.id: {3: [np.array(two)]}}                    # 抵近看，一眼只拍到一小段，也要看得出来
+    assert [k['kind'] for k in scan.close(span.id)] == ['wires']
+    scan.wires = {span.id: {3: [np.array(good)], 4: [np.array(good)]}}
+    assert [(k['kind'], k['level']) for k in scan.close(span.id)] == [('', thermal.NORMAL)]
     assert scan.judge_span(span, parts, {'K8'}) == []
     pulled = scan.pulled(span, {'K7': np.array([0.0, 4.0]), 'K8': np.array([0.0, 4.0])})
     assert min(pulled) > 2.0 and scan.judge_span(span, parts, set(), pulled) == []

@@ -212,7 +212,7 @@ def test_feeder_legs(uavs):
                 assert min(m.margin([a[k] + (b[k] - a[k]) * t / 10.0 for k in range(3)]) for t in range(11)) > 1.0
             assert 0.3 < pitch < 1.2
     for item in (*s.poles, *s.spans):
-        for turn in (-45.0, 45.0, 135.0, 225.0):
+        for turn in (-72.0, -45.0, 45.0, 72.0, 108.0, 135.0, 225.0, 252.0):
             p, yaw, pitch = s.view_of(item, turn)
             x, y, z = s.middle(item)
             assert m.margin(p) > 0.5
