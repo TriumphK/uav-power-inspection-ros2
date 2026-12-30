@@ -1,1 +1,4 @@
-[{"name":"光伏 3 架","run":"scan","env":"KIND=solar UAVS=3"}]
+[{"name":"光伏 1 架","run":"scan","env":"KIND=solar UAVS=1 IMGS=2"},
+ {"name":"光伏 5 架，风 5 m/s","run":"scan","env":"KIND=solar UAVS=5 IMGS=2 SIMARGS='wind:=5.0 wind_yaw:=0.8'"},
+ {"name":"光伏 3 架，PX4","run":"scan","env":"PX4=1 KIND=solar UAVS=3 IMGS=2 SIMARGS='flight:=px4'"},
+ {"name":"截图 光伏","run":"shot","env":"WHAT=solar"}]
