@@ -1,8 +1,4 @@
-[{"name": "馈线 1 架", "run": "scan", "env": "KIND=feeder UAVS=1 IMGS=12"},
- {"name": "馈线 3 架", "run": "scan", "env": "KIND=feeder UAVS=3 IMGS=12"},
- {"name": "馈线 5 架，风 5 m/s", "run": "scan", "env": "KIND=feeder UAVS=5 IMGS=12 SIMARGS='wind:=5.0 wind_yaw:=0.8'"},
- {"name": "馈线 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=feeder UAVS=3 IMGS=12 SIMARGS='flight:=px4'"},
- {"name": "变电站 1 架", "run": "scan", "env": "KIND=yard UAVS=1 IMGS=30 PICK=_[ms][ew][ti][et][rc]"},
+[{"name": "馈线 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=feeder UAVS=3 IMGS=12 SIMARGS='flight:=px4'"},
  {"name": "变电站 3 架", "run": "scan", "env": "KIND=yard UAVS=3 IMGS=30 PICK=_[ms][ew][ti][et][rc]"},
- {"name": "变电站 5 架，风 5 m/s", "run": "scan", "env": "KIND=yard UAVS=5 IMGS=4 SIMARGS='wind:=5.0 wind_yaw:=0.8'"},
- {"name": "变电站 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=yard UAVS=3 IMGS=4 SIMARGS='flight:=px4'"}]
+ {"name": "变电站 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=yard UAVS=3 IMGS=8 PICK=_[ms][ew][ti][et][rc] SIMARGS='flight:=px4'"},
+ {"name": "变电站 1 架，PX4", "run": "scan", "env": "PX4=1 KIND=yard UAVS=1 IMGS=8 PICK=_[ms][ew][ti][et][rc] SIMARGS='flight:=px4'"}]

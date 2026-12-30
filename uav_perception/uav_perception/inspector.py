@@ -278,15 +278,17 @@ class Inspector:
             z0, z1, radius = self.site.porcelain['switch'][0]
             self.switches = yard.SwitchReader(self.site.span, z1 - z0, post=2.0 * radius)
         centers = [self.site.joints[i].center for i in items]
-        best = {}
+        best, least = {}, self.rules('yard')['arm']
         for f in self.aligned(frames, items)[0]:
+            if len(best) == len(items) and min(k[0] for k in best.values()) > least + 0.15:
+                break                   # 前一张已经看得很清楚了，省一点时间
             flats = [self.switches.flat(f.color, f.camera, c) for c in centers]
             for i, flat, arms in zip(items, flats, self.switches.read(flats, [self.switches.posts(f.camera, c) for c in centers], [c[0] for c in centers])):
                 if arms is not None:
                     sure = min(arms[0][1], arms[1][1]) - 0.03 * max(0.0, abs(arms[0][0] - arms[1][0]) - 9.0)      # 两根臂是连着的，差得多就是有一根看错了
                     if i not in best or sure > best[i][0]:
                         best[i] = (sure, arms, flat)
-        out, least = [], self.rules('yard')['arm']
+        out = []
         for i, c in zip(items, centers):
             if i not in best:
                 out.append(Finding(i, 'switch', UNKNOWN, unit='度', text='没有拍全', confidence=0.0, position=tuple(c)))

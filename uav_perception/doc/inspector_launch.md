@@ -12,4 +12,4 @@ ros2 launch uav_perception inspector_launch.py uavs:=3
 | `site` | `line_220kv` | 站点，设备在哪里从里面读 |
 | `folder` | `~/uav_inspection` | 图片存在机载电脑的哪里 |
 | `shots` | `2` | 每次停下来看几张。抵近看叶片最少三张 |
-| `save_normal` | `false` | `true`：正常的也留图 |
+| `save_normal` | `false` | `true`：正常的也留图。温度、表、刀闸的图总是留着，要等看完了和别的比，才知道正不正常 |

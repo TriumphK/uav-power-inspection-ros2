@@ -1,6 +1,8 @@
 import math
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from uav_sites.site import WorldMap, read_pads
 
 PHASES = 'ABC'
@@ -92,6 +94,7 @@ class YardSite:
         self.tank_bottom, self.pillow = float(data['transformer']['bottom']), float(data['transformer']['pillow'])
         self.pads = read_pads(data)
         self.bays, self.devices, self.meters, self.joints = {}, {}, {}, {}
+        self.lines = None               # 导线，open_view 第一次用到时才算
         number = 0
         for b in data['bays']:
             bay = Bay(str(b['name']), b['title'], b['kind'], float(b['x']), b['breaker'])
@@ -209,8 +212,27 @@ class YardSite:
                 target = [d.x, d.y, self.heights[d.kind]]
                 out.append(Stop(eye, *self.aim(eye, target), [j.id for j in joints], ['temperature', 'switch'] if d.kind == 'switch' else ['temperature'], target))
             for m in meters:                # 开关的指示牌就在压力表旁边，一起看
-                out.append(Stop(eye, *self.aim(eye, m.center), [m.id], ['meter', 'lamp'] if m.kind == 'sf6' else ['meter'], m.center, True))
+                p = self.open_view(eye, m.center)
+                out.append(Stop(p, *self.aim(p, m.center), [m.id], ['meter', 'lamp'] if m.kind == 'sf6' else ['meter'], m.center, True))
         return out
+
+    def open_view(self, eye, target, least=0.6):
+        """从 eye 附近挑一个地方看 target，让视线离导线 least m 以上：无人机的位置会差一点，导线挡在表前面就读不出来了。能少挪就少挪"""
+        if self.lines is None:
+            self.lines = np.array(self.wires(), float)
+        t, best = np.linspace(0.0, 0.95, 60)[:, None, None], None
+        a, b = self.lines[:, 0], self.lines[:, 1]
+        along = b - a
+        for step in (0.0, 1.1, -1.1, 2.2, -2.2, 3.3, -3.3):
+            p = np.array([eye[0] + step, eye[1], eye[2]])
+            line = p + t * (np.array(target) - p)                       # 视线上的一串点，到每一段导线有多远
+            k = np.clip(((line - a) * along).sum(2) / (along * along).sum(1), 0.0, 1.0)
+            gap = float(np.linalg.norm(line - a - k[..., None] * along, axis=2).min())
+            if best is None or gap > best[0] + 1e-6:
+                best = (gap, p.tolist())
+            if gap >= least:
+                return p.tolist()
+        return best[1]
 
     def elsewhere(self, stop, step=None):
         """换个地方再看一次：站到另一边去；step 是往旁边挪多少 m"""

@@ -469,6 +469,8 @@ class FeederScan:
         boxed = {i for i, n in ((0, span.a), (len(places) - 1, span.b)) if self.site.poles[n].switch}     # 柱上开关的箱子就在导线旁边，紧挨着它的一小段看起来像挂了东西
         for kind, k in (('tree', WIRES + 1), ('sheet', WIRES + 2)):
             hit = [i for i, v in sorted(parts.items()) if v[k] > limit]
+            if kind == 'tree':              # 三根线从头到尾都看得见：树在线的后面，或者只是树的影子，没有压在线上
+                hit = [i for i in hit if parts[i][WIRES] < self.rules['clear']]
             for group in runs(hit):
                 if kind == 'sheet' and boxed.issuperset(group):
                     continue            # 旁边一段也看到了才算

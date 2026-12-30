@@ -378,7 +378,8 @@ class InspectorNode(Node):
         m.value, m.around, m.unit, m.text = float(f.value), float(f.around), f.unit, f.text
         m.confidence, m.close, m.kind, m.detail = float(f.confidence), close, f.kind, [float(v) for v in f.detail]
         m.position = Point(x=float(f.position[0]), y=float(f.position[1]), z=float(f.position[2]))
-        if f.picture is not None and (f.level != NORMAL or f.task == 'temperature' or self.save_normal):
+        # 温度、表、刀闸正不正常，要等巡检任务和别的比了才知道，图都先留着
+        if f.picture is not None and (f.level != NORMAL or f.task in ('temperature', 'meter', 'switch') or self.save_normal):
             os.makedirs(self.folder, exist_ok=True)
             name = f'{int(stamp * 1000):09d}_{area or "site"}_{f.item or "room"}_{f.task}{"_close" if close else ""}.jpg'
             m.image = os.path.join(self.folder, name)

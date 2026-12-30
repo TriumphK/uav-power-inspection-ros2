@@ -200,6 +200,7 @@ def merge_pole(close, far, rules):
     """
         杆子：是哪一种情况，抵近的两次各一票，远处那一次（好多张图）算一票半
         ---歪多少，把几次算出来的杆梢位置平均：姿态、朝向每次差的不一样，平均以后小一些
+           抵近时只从一个地方看，歪得厉害的有时分不清是朝着自己歪还是背着自己歪，和别的几次差得多的那一次不要
     """
     looks = [(1.0, f) for f in close] + ([(1.5, far)] if far else [])
     votes = {}
@@ -208,6 +209,9 @@ def merge_pole(close, far, rules):
         votes[kind] = votes.get(kind, 0.0) + w * max(0.3, f['chance'])
     kind = max(votes, key=votes.get)
     same = [(w, f) for w, f in looks if ('' if f['kind'] == 'lean' else f['kind']) == kind]
+    apart = lambda a, b: math.dist(a['top'], b['top'])
+    middle = min(same, key=lambda k: sum(w * apart(k[1], f) for w, f in same))[1]
+    same = [(w, f) for w, f in same if apart(f, middle) < (1.5 if kind == '' else 3.0)]
     out = dict(max(same, key=lambda k: k[1]['chance'])[1])
     total = sum(w for w, _ in same)
     top = [sum(w * f['top'][k] for w, f in same) / total for k in range(3)]

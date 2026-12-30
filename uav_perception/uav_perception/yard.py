@@ -236,6 +236,7 @@ class SwitchReader:
         self.thick = 1.15 * thick * ARM_DOTS, 0.85 * post * ARM_DOTS     # 从中间往两边多远，就不是杆了
         self.post = post * ARM_DOTS             # 瓷柱多粗
         self.radii = np.linspace(0.12, 0.5 * span - 0.03, 10) * ARM_DOTS
+        self.core = int(math.ceil((1.05 * span + 0.05) * ARM_DOTS)) + int(math.ceil(self.thick[1])) + 4       # 臂转不到比这更远的地方，找杆只算中间这一块
 
     def flat(self, image, camera, center):
         """导电臂那么高的一块水平面，图上右边是 x，上边是 y。看不全就是 None"""
@@ -309,15 +310,10 @@ class SwitchReader:
 
     def gather(self, bars, points):
         """一串点（相对图的中间）上有多少是杆：(亮的还是暗的, 往下挪, 往右挪)"""
-        c, n = bars.shape[0] // 2, self.reach
-        out = np.zeros((2, 2 * n + 1, 2 * n + 1), np.float32)
-        padded = np.pad(bars, n, mode='constant')
-        for x, y in points:
-            u, v = int(round(np.clip(c + x, 0, 2 * c))), int(round(np.clip(c + y, 0, 2 * c)))
-            part = padded[v:v + 2 * n + 1, u:u + 2 * n + 1]
-            out[0] += np.maximum(part, 0.0)
-            out[1] += np.maximum(-part, 0.0)
-        return out / len(points)
+        n = self.reach
+        c = bars.shape[0] // 2 - n
+        parts = np.stack([bars[v:v + 2 * n + 1, u:u + 2 * n + 1] for u, v in ((int(round(c + x)), int(round(c + y))) for x, y in points)])
+        return np.stack([np.maximum(parts, 0.0).mean(0), np.maximum(-parts, 0.0).mean(0)])
 
     def read(self, flats, posts, places):
         """
@@ -335,14 +331,16 @@ class SwitchReader:
                 stands.append(None)
                 continue
             stands.append(stand := self.stand(image, post))
-            table, maps = [], {}
+            table, maps, c = [], {}, image.shape[0] // 2
+            m = min(c, self.core)
+            core = image[c - m:c + m, c - m:c + m]
             for k in (0, 1):
                 root = (0.5 if k == 0 else -0.5) * self.span * ARM_DOTS         # 图上往下是正的，y 小的那根在下面
                 for a in self.angles:
                     dx, dy = self.direction(k, a)
                     key = (round(abs(dx), 3), round(dy * (1.0 if dx >= 0 else -1.0), 3))
                     if key not in maps:
-                        maps[key] = self.bars(image, dx, dy, self.thick)
+                        maps[key] = self.bars(core, dx, dy, self.thick)
                     table.append(self.gather(maps[key], [(r * dx, root + r * dy) for r in self.radii]))
             table = np.stack(table).reshape(2, len(self.angles), 2, 2 * n + 1, 2 * n + 1)
             for k, (a, b) in enumerate(post):       # 支柱自己的明暗条纹也像细杆：和支柱一个方向的，要别的方向都不像才算

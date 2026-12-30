@@ -244,7 +244,11 @@ def test_yard_stops():
     for bay in s.bays:
         for stop in s.stops(bay):
             seen += [(i, t) for i in stop.items for t in stop.tasks if t != 'lamp']
-            for k in (stop, s.elsewhere(stop), s.elsewhere(stop, 0.7), s.elsewhere(stop, -1.4)):
+            if stop.zoom:                   # 视线离导线远一点，无人机的位置差一点也挡不住
+                gaps = [math.dist([stop.position[i] + t * (stop.target[i] - stop.position[i]) for i in range(3)], [a[i] + u * (b[i] - a[i]) for i in range(3)])
+                        for a, b in s.wires() for t in np.linspace(0.0, 0.95, 40) for u in np.linspace(0.0, 1.0, 40)]
+                assert min(gaps) > 0.55
+            for k in (stop, s.elsewhere(stop), s.elsewhere(stop, 0.7), s.elsewhere(stop, -0.7), s.elsewhere(stop, -1.4)):
                 assert m.margin(k.position) > 0.7
                 d = [k.target[i] - k.position[i] for i in range(3)]
                 assert math.atan2(d[1], d[0]) == pytest.approx(k.yaw, abs=1e-6) and math.atan2(-d[2], math.hypot(d[0], d[1])) == pytest.approx(k.pitch, abs=1e-6)

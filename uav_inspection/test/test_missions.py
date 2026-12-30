@@ -431,6 +431,8 @@ def test_feeder_merge():
     lean = lambda a: (10.0 * math.sin(math.radians(a)), 0.0, 10.0 * math.cos(math.radians(a)))
     out = merge_pole([looked('', 0.9, lean(4.0)), looked('lean', 0.9, lean(9.0))], looked('lean', 0.95, lean(8.0)), rules)
     assert out['kind'] == 'lean' and out['level'] == NOTICE and 6.0 < out['lean'] < 8.5
+    out = merge_pole([looked('lean', 0.97, lean(28.0)), looked('lean', 0.92, lean(-8.0))], looked('lean', 0.85, lean(27.0)), rules)
+    assert out['lean'] == pytest.approx(27.4, abs=0.2)          # 有一次把前后看反了，不要它
     assert merge_pole([looked('fallen', 0.9), looked('', 0.5)], looked('fallen', 0.95), rules)['kind'] == 'fallen'
     assert merge_span([looked('', 0.95), looked('', 0.9)], looked('wires', 0.6, count=1.0))['kind'] == ''
     out = merge_span([looked('wires', 0.9, count=2.0), looked('', 0.6)], looked('wires', 0.7, count=1.0, at=17.0))
@@ -529,7 +531,8 @@ def test_yard_find_dial(yard):
     assert yard.trim[1] == pytest.approx((0.052, -0.02))
     assert yard.flown[1][1][0].yaw == pytest.approx(stop.yaw + 0.05)
     yard.flown, yard.answers = [], {('131-sf6', 'meter'): (UNKNOWN, float('nan'), ())}          # 一直找不到：四周找一圈，然后算没看清
-    assert yard.read(1, '131', stop)[0].level == UNKNOWN and 5 < len(yard.flown) <= 12
+    assert yard.read(1, '131', stop)[0].level == UNKNOWN and 5 < len(yard.flown) <= 14
+    assert len({round(points[0].position.x, 2) for _, points in yard.flown}) == 3               # 也往两边挪过：可能是被导线挡住了
 
 
 def test_yard_sign_plate(yard):

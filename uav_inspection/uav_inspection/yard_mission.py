@@ -6,8 +6,9 @@ from uav_inspection.share import share
 from uav_perception import yard
 from uav_perception.thermal import CRITICAL, NORMAL, UNKNOWN, judge_clamp
 
-# 找不到表盘时，在四周找一圈：往左、往下转多少度。长焦一眼能看到左右 6.9 度、上下 5.2 度
-AROUND = [(0.0, 0.0), (4.6, 0.0), (-4.6, 0.0), (0.0, 3.4), (0.0, -3.4), (4.6, 3.4), (-4.6, 3.4), (4.6, -3.4), (-4.6, -3.4)]
+# 找不到表盘时，在四周找一圈：往左、往下转多少度，往旁边挪多少 m（可能正好被导线挡住了）。长焦一眼能看到左右 6.9 度、上下 5.2 度
+AROUND = [(0.0, 0.0, 0.0), (4.6, 0.0, 0.0), (-4.6, 0.0, 0.0), (0.0, 0.0, 0.7), (0.0, 0.0, -0.7), (0.0, 3.4, 0.0), (0.0, -3.4, 0.0),
+          (4.6, 3.4, 0.0), (-4.6, 3.4, 0.0), (4.6, -3.4, 0.0), (-4.6, -3.4, 0.0)]
 
 
 class YardMission(Mission):
@@ -142,14 +143,14 @@ class YardMission(Mission):
         return True
 
     # ---------- 看表 ----------
-    def read(self, uav, bay, stop, tries=12):
+    def read(self, uav, bay, stop, tries=14):
         """
             用长焦看一块表。飞机的朝向会差两三度，长焦一眼只有七度宽，表不一定在画面里
             ---看到表盘、但是偏了或者没拍全，照着偏的多少转过去；没有看到就在四周找一圈
             ---正对着了还是读不出来，多半是被导线挡住了，往旁边挪一点
             ---压力表旁边还有分合指示牌：表读出来了、牌没看清，也照上面的办法再看，表不用重读
         """
-        left, aim, moved, best = list(AROUND), self.trim[uav], 0, {}
+        first, left, aim, moved, best = stop, list(AROUND), self.trim[uav], 0, {}
         for _ in range(tries):
             if not self.go(uav, stop, aim):
                 break
@@ -177,6 +178,7 @@ class YardMission(Mission):
                 if not left:
                     break
                 aim = (self.trim[uav][0] + math.radians(left[0][0]), self.trim[uav][1] + math.radians(left[0][1]))
+                stop = self.site.elsewhere(first, left[0][2]) if left[0][2] else first
         return list(best.values()) or [self.unknown(uav, bay, stop.items[0], 'meter', '没有飞到')]
 
     def judge_breaker(self, r):

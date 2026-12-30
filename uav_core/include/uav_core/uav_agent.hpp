@@ -933,12 +933,21 @@ private:
         note("已经落地");
     }
 
-    // 机头有没有转到航点要求的朝向
-    bool facing() const
+    // 机头有没有转到航点要求的朝向：差 2 度以内。有的飞控最后一点转得很慢，差 4.6 度以内的最多再等 1.5 s
+    bool facing()
     {
         const double want = path.goal_yaw();
-        return !std::isfinite(want) ||
-               (std::abs(wrap_angle(want - yaw_ref)) < 0.02 && std::abs(wrap_angle(want - odom.yaw())) < 0.08);
+        if (!std::isfinite(want))
+        {
+            return true;
+        }
+        if (std::abs(wrap_angle(want - yaw_ref)) >= 0.02)
+        {
+            turned = now;
+            return false;
+        }
+        const double off = std::abs(wrap_angle(want - odom.yaw()));
+        return off < 0.035 || (off < 0.08 && now - turned > 1.5);
     }
 
     void shape_yaw(Setpoint& sp, double dt)
@@ -1015,6 +1024,7 @@ private:
     std::vector<size_t> task_index;
     Vec3 hold_point = Vec3::Zero();
     double yaw_ref = 0.0;
+    double turned = 0.0; // 朝向的指令什么时候转到位的
     Vec3 ground = Vec3::Zero();
 
     Vec3 fleet_center = Vec3::Zero();

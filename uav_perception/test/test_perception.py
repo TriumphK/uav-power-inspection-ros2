@@ -604,9 +604,12 @@ def test_span_rules():
     assert scan.judge_span(span, parts, {'K8'}) == []
     pulled = scan.pulled(span, {'K7': np.array([0.0, 4.0]), 'K8': np.array([0.0, 4.0])})
     assert min(pulled) > 2.0 and scan.judge_span(span, parts, set(), pulled) == []
-    parts[4] = np.array([0.0, 0.02, 0.03, 0.95, 0.9, 0.02])
+    parts[4] = np.array([0.4, 0.2, 0.2, 0.2, 0.9, 0.02])
     found = scan.judge_span(span, parts, set())
     assert [k['kind'] for k in found] == ['tree'] and found[0]['at'] == pytest.approx(scan.places[span.id][4][1])
+    parts = {i: np.array(good) for i in range(n)}
+    parts[4] = np.array([0.0, 0.01, 0.02, 0.97, 0.9, 0.02])         # 三根线从头到尾都在：是树的影子，或者树在后面
+    assert scan.judge_span(span, parts, set()) == []
     box = np.array([0.0, 0.02, 0.03, 0.95, 0.02, 0.9])              # K6 上有柱上开关：紧挨着它的一小段看到的是开关箱
     for name, kinds in (('K6-K7', []), ('K7-K8', ['sheet'])):
         parts = {i: np.array(good) for i in range(len(scan.places[name]))}
