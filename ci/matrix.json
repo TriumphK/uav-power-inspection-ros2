@@ -1,5 +1,5 @@
-[{"name": "风机 1 架", "run": "scan", "env": "KIND=turbine UAVS=1 IMGS=20"},
- {"name": "风机 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=turbine UAVS=3 IMGS=20 SIMARGS='flight:=px4'"},
- {"name": "光伏 3 架", "run": "scan", "env": "KIND=solar UAVS=3 IMGS=0"},
- {"name": "巡线 3 架", "run": "line", "env": "UAVS=3 IMGS=0"},
+[{"name": "风机 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=turbine UAVS=3 IMGS=20 SIMARGS='flight:=px4'"},
+ {"name": "风机 3 架", "run": "scan", "env": "KIND=turbine UAVS=3 IMGS=20"},
+ {"name": "风机 5 架，风 5 m/s", "run": "scan", "env": "KIND=turbine UAVS=5 IMGS=20 SIMARGS='wind:=5.0 wind_yaw:=0.8'"},
+ {"name": "单元测试", "run": "test", "env": ""},
  {"name": "截图 风机", "run": "shot", "env": "WHAT=turbine"}]

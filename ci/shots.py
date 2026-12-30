@@ -66,8 +66,8 @@ if what == 'turbine':
     p3 = lambda u: np.array([G[u].x, G[u].y, G[u].z]); v3 = lambda u: math.sqrt(S[u].velocity.x ** 2 + S[u].velocity.y ** 2 + S[u].velocity.z ** 2)
     skin = lambda p: min((rot.at(b, r) for b in site.blades for r in np.linspace(2, 38.5, 74)), key=lambda q: math.dist(p, q))
     look((-12, -62, 24), (72, 0, 58)); grab('turbine_world', 8)
-    look((45, -7, 74), (72, 0, 63))
-    for k in range(6): until(lambda: len(S) >= 3 and all(S[u].mode == UavState.TASK and v3(u) > 1.4 and G[u].x < 70 and 10 < math.dist(p3(u), hub) < 18 for u in S), 300); grab(f'turbine_mission_{k}', 0); time.sleep(.8)
+    look((48, -3, 70), (71, 0, 65))
+    for k in range(6): until(lambda: len(S) >= 3 and all(S[u].mode == UavState.TASK and v3(u) > .8 and G[u].x < 70 and math.dist(p3(u), hub) < 13.5 for u in S), 300); grab(f'turbine_mission_{k}', 0); time.sleep(.4)
     for k in range(6):
         near_ = lambda u: S[u].mode == UavState.TASK and v3(u) < .2 and math.dist(p3(u), skin(p3(u))) < 7.4
         if not until(lambda: any(near_(u) for u in S), 300): break
