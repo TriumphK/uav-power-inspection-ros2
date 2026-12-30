@@ -13,6 +13,8 @@ from geometry_msgs.msg import Point
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from rclpy.event_handler import SubscriptionEventCallbacks
+from rclpy.exceptions import InvalidHandle
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -38,6 +40,7 @@ from uav_sites import load_site
 
 
 THERMAL = ('temperature', 'person', 'module')       # 要红外图的检查项目
+QUIET = SubscriptionEventCallbacks(use_default_callbacks=False)     # 相机随时开关：带着默认的事件回调，退订时 rclpy 正好在等它就会抛异常
 
 
 def seconds(stamp):
@@ -141,13 +144,13 @@ class InspectorNode(Node):
 
     def cameras(self, on):
         if on and not self.subscriptions_on:
-            self.subscriptions_on = [self.create_subscription(Odometry, 'odom', self.on_odom, qos_profile_sensor_data, callback_group=self.stream)]
+            wanted = [(Odometry, 'odom', self.on_odom, qos_profile_sensor_data)]
             for name in ('front', 'thermal'):
-                self.subscriptions_on += [
-                    self.create_subscription(Image, f'{name}/image', lambda m, n=name: self.on_image(n, m), 2, callback_group=self.stream),
-                    self.create_subscription(CameraInfo, f'{name}/camera_info', lambda m, n=name: self.infos.__setitem__(n, m), 2, callback_group=self.stream)]
+                wanted += [(Image, f'{name}/image', lambda m, n=name: self.on_image(n, m), 2),
+                           (CameraInfo, f'{name}/camera_info', lambda m, n=name: self.infos.__setitem__(n, m), 2)]
             if self.gimbal:
-                self.subscriptions_on.append(self.create_subscription(JointState, 'gimbal/state', self.on_gimbal, qos_profile_sensor_data, callback_group=self.stream))
+                wanted.append((JointState, 'gimbal/state', self.on_gimbal, qos_profile_sensor_data))
+            self.subscriptions_on = [self.create_subscription(*k, callback_group=self.stream, event_callbacks=QUIET) for k in wanted]
         elif not on and self.subscriptions_on:
             for s in self.subscriptions_on:
                 self.destroy_subscription(s)
@@ -382,13 +385,16 @@ def main():
     node = InspectorNode()
     executor = MultiThreadedExecutor(4)
     executor.add_node(node)
-    try:
-        executor.spin()
-    except KeyboardInterrupt:
-        pass
-    except Exception:           # 退出时上下文已经关了
-        if rclpy.ok():
-            raise
+    while rclpy.ok():
+        try:
+            executor.spin()
+        except KeyboardInterrupt:
+            break
+        except InvalidHandle:       # 正好在关相机，接着转就行
+            pass
+        except Exception:           # 退出时上下文已经关了
+            if rclpy.ok():
+                raise
     rclpy.try_shutdown()
 
 

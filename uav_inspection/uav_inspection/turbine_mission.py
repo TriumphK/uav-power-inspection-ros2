@@ -38,7 +38,7 @@ class TurbineMission(Mission):
         ---叶片停在哪里，风机自己报的只是大概数。没有看准之前，叶轮扫过的那一整片都不许进；看准了再换一张障碍物地图
         ---每片叶片从四个斜角各看一遍，前后缘和两个面都看得到。几架同时飞同一段，互相差 120 度，离得最远
         ---沿着叶片一路对边，叶片在哪里就从差半米变成差几厘米，抵近的时候用量准了的
-        ---看到有问题的再抵近看一遍。四架、五架时多出来的专门负责抵近，和扫描同时进行；不然扫完以后各看各的
+        ---看到有问题的再抵近看一遍。四架、五架时多出来的先负责抵近，和扫描同时进行；扫完了，剩下的几架一起看
     """
 
     def __init__(self, node, site, uavs, speed=2.0, close_look=True):
@@ -77,8 +77,7 @@ class TurbineMission(Mission):
             self.scan_blades(self.pair_up(self.uavs[:n], blades[i:i + n]), bool(spare))
         self.say('叶片都看过一遍，{} 处要抵近再看'.format(len(self.spots)) if self.spots else '叶片都看过一遍，没有看到问题')
         if self.close_look:
-            if not spare:
-                self.share_spots()
+            self.share_spots(self.left_over() if spare else self.spots, self.uavs[:n] if spare else self.uavs)
             client.wait(lambda: self.jobs.unfinished_tasks == 0, 900.0, 3600.0)
         self.wrap_up()
         self.say('看完了，返航')
@@ -171,19 +170,27 @@ class TurbineMission(Mission):
         return self.site.rotor(self.rotor.yaw, self.rotor.azimuth, {name: offset}) if offset else self.rotor
 
     # ---------- 抵近 ----------
-    def share_spots(self):
-        """没有专门负责抵近的：一架看一片叶片上的，几架一起"""
+    def left_over(self):
+        """扫描完了，还没有人去抵近的"""
+        spots = []
+        while not self.jobs.empty():
+            spots.append(self.jobs.get())
+            self.jobs.task_done()
+        return spots
+
+    def share_spots(self, spots, uavs):
+        """一架看一片叶片上的，几架一起"""
         groups = {}
-        for s in self.spots:
+        for s in spots:
             groups.setdefault(s.found[0]['blade'], []).append(s)
-        uavs = [u for u in self.uavs if self.client.mode(u) in FLYING]
+        uavs = [u for u in uavs if self.client.mode(u) in FLYING]
         if not uavs or not groups:
             return
         todo = {u: [] for u in uavs}
-        for spots in sorted(groups.values(), key=len, reverse=True):
-            u = min(uavs, key=lambda k: (len(todo[k]), math.dist(self.at(k), spots[0].found[0]['position'])))
-            todo[u] += spots
-        self.together([(self.look_close, u, spots) for u, spots in todo.items() if spots])
+        for some in sorted(groups.values(), key=len, reverse=True):
+            u = min(uavs, key=lambda k: (len(todo[k]), math.dist(self.at(k), some[0].found[0]['position'])))
+            todo[u] += some
+        self.together([(self.look_close, u, some) for u, some in todo.items() if some])
 
     def close_loop(self, uav):
         while True:

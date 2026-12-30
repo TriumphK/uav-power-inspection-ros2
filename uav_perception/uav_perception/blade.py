@@ -230,18 +230,16 @@ class BladeScan:
         if ok.sum() * CELL < 1.0:
             return 0.0
         first, last = int(r[ok][0] / CELL), int(r[ok][-1] / CELL)
-        strip = self.flatten(frame, first, last, 0.0, 0.0)
+        strip = self.flatten(frame, first, last)
         if strip is None:
             return 0.0
-        shift, slope, sure = self.align(strip, self.flatten(frame, first, last, 0.0, 0.0, ones=True), first, last)
+        shift, slope, sure = self.align(strip, self.flatten(frame, first, last, ones=True), first, last)
         if sure >= self.rules['align_sure']:
             self.shift = (shift, slope)
             self.centers.append((here, shift + slope * (here - 0.5 * self.site.radius)))
         elif self.shift is None:
             return 0.0
-        shift, slope = self.shift               # 边看不清（和后面的塔筒一个颜色）就用上一张的
-        strip = self.flatten(frame, first, last, shift, slope)
-        seen = self.flatten(frame, first, last, shift, slope, ones=True)
+        strip, seen = self.unroll(frame, first, last, *self.shift)      # 边看不清（和后面的塔筒一个颜色）就用上一张的
         left, right = self.trim(strip, seen, first, last)
         seen = (cv2.resize(seen, (WIDE, last - first), interpolation=cv2.INTER_AREA) > 250) & inside_cells(left, right, last - first, WIDE)
         chance = self.net(wipe(strip, left, right))
@@ -249,12 +247,12 @@ class BladeScan:
         self.looks.append((here, first, chance.astype(np.float16), seen, strip if doubt else None))
         return (last - first) * CELL
 
-    def flatten(self, frame, first, last, shift, slope, ones=False):
-        """拉平：第 first 格到第 last 格（离轮毂中心多远），横着以叶片中心线为中间"""
+    def flatten(self, frame, first, last, ones=False):
+        """当成一块平板拉平，用来对边：第 first 格到第 last 格（离轮毂中心多远），横着以叶片中心线为中间"""
         r0, r1, half = first * CELL, last * CELL, 0.5 * WIDE * CELL
         corners = []
         for r, x in ((r0, -half), (r0, half), (r1, half), (r1, -half)):
-            corners.append(self.o + r * self.b + (x + shift + slope * (r - 0.5 * self.site.radius)) * self.t)
+            corners.append(self.o + r * self.b + x * self.t)
         uv, depth = frame.camera.project(corners)
         if (depth < 1.0).any():
             return None
@@ -263,6 +261,31 @@ class BladeScan:
         m = cv2.getPerspectiveTransform(flat, uv.astype(np.float32) - 0.5)
         image = np.full(frame.color.shape[:2], 255, np.uint8) if ones else frame.color
         return cv2.warpPerspective(image, m, (width, height), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_CONSTANT if ones else cv2.BORDER_REPLICATE)
+
+    def unroll(self, frame, first, last, shift, slope):
+        """
+            按叶片真正的形状拉平，返回 (图, 哪些地方拍到了)
+            ---后缘比中心线离相机近 1 m，当成平板的话那里就放大一成多，前后几张也对不上。所以每个点都按它在表面上的位置去图里找
+        """
+        height, width = (last - first) * STRIDE, WIDE * STRIDE
+        x = (np.arange(width) + 0.5) / SCALE - 0.5 * WIDE * CELL
+        stations = np.linspace(first * CELL, last * CELL, max(3, int((last - first) * CELL / 0.4) + 2))
+        rows = []
+        for r in stations:
+            side, _, skin = self.visible(float(np.clip(r, self.site.root, self.site.radius)))
+            front = np.interp(x, side, (skin - self.o) @ self.view)
+            across = x * (1.0 - front / self.distance) + shift + slope * (r - 0.5 * self.site.radius)
+            uv, depth = frame.camera.project(self.o + r * self.b + across[:, None] * self.t + front[:, None] * self.view)
+            uv[depth < 1.0] = -1e4
+            rows.append(uv)
+        rows = np.stack(rows).astype(np.float32)                # (站, 横着, 2)
+        k = np.interp(first * CELL + (np.arange(height) + 0.5) / SCALE, stations, np.arange(len(stations)))
+        low = np.minimum(k.astype(int), len(stations) - 2)
+        part = (k - low).astype(np.float32)[:, None, None]
+        uv = rows[low] * (1.0 - part) + rows[low + 1] * part
+        h, w = frame.color.shape[:2]
+        seen = (uv[..., 0] >= 0.5) & (uv[..., 0] <= w - 0.5) & (uv[..., 1] >= 0.5) & (uv[..., 1] <= h - 0.5)
+        return cv2.remap(frame.color, uv[..., 0] - 0.5, uv[..., 1] - 0.5, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), seen.astype(np.uint8) * 255
 
     def ring(self, r, points):
         """r 处绕叶片一圈的点：在拉平的图上偏离中心线多少 m，朝着相机这边凸出来多少 m。近的那一边看起来大一些，要算进去"""
@@ -426,6 +449,8 @@ class BladeScan:
         kind = CLASSES[1 + int(np.argmax(table[:, :n].sum(0)))]
         r, x, length, width, area, across = [float(v) for v in np.median(table[:, n:], 0)]
         across = across > 0.5
+        if kind == 'crack':         # 细细的一条，两头的格子平均只压到一半
+            length = max(CELL, length - CELL)
         side, arc, skin = self.visible(r)
         ring = self.rotor.outline(self.blade, r, 96)
         whole = float(np.linalg.norm(np.diff(np.vstack([ring, ring[:1]]), axis=0), axis=1).sum())

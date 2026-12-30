@@ -268,7 +268,7 @@ def test_turbine_same_spot(turbine):
     m.add(blade_result('B', 10.0, position=tuple(float(v) for v in m.rotor.at('B', 10.0))), False)
     assert len(m.spots) == 3
     m.answers = {'A': [blade_result('A', 30.0, area=560.0, view=0.0, position=p[0], close=True)], 'B': [result('B', 'B', 'blade', UNKNOWN)]}
-    m.share_spots()
+    m.share_spots(m.spots, m.uavs)
     m.wrap_up()
     found = {r.item: r for r in m.results if r.item}
     assert found['A-30.0'].close and found['A-30.0'].level == NORMAL + 3        # 560 cm2，危险

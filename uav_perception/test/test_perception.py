@@ -346,10 +346,25 @@ def test_blade_rules():
     assert all(back[k] == pytest.approx(one[k]) if isinstance(one[k], float) else back[k] == one[k] for k in ('kind', 'blade', 'place', 'r', 'length', 'area', 'view', 'across'))
 
 
+def thin_blade():
+    """叶片又薄又不扭的风机：表面就是一块平板，拿画好的图贴上去就行"""
+    s = site('wind_turbine')
+    s.sections[:, 2], s.sections[:, 3] = 0.03, 0.0
+    return s
+
+
+def chord_way(rotor, name, view):
+    """弦的方向，取朝着画面右边的那一头；前缘在这个方向上是正是负"""
+    ec = rotor.frame(name, 10.0)[2]
+    sign = 1.0 if ec @ (rotor.at(name, 0.0, view, 0.0, 1.0) - rotor.at(name, 0.0)) > 0 else -1.0
+    return sign * ec, sign
+
+
 def blade_frames(s, rotor, name, view, picture, first, distance, places, rng):
-    """把画好的一条叶片（竖着，第一行离轮毂中心 first 米，1 cm 一个像素）立在叶片那里，沿着叶片拍几张"""
+    """把画好的一条叶片（竖着，第一行离轮毂中心 first 米，横着沿弦长，1 cm 一个像素）贴在叶片上，沿着叶片拍几张"""
     h, w = [k / 100.0 for k in picture.shape[:2]]
-    corners = [rotor.at(name, r, view, 0.0, x) for r, x in ((first, -0.5 * w), (first, 0.5 * w), (first + h, 0.5 * w), (first + h, -0.5 * w))]
+    way, _ = chord_way(rotor, name, view)
+    corners = [rotor.at(name, r) + x * way for r, x in ((first, -0.5 * w), (first, 0.5 * w), (first + h, 0.5 * w), (first + h, -0.5 * w))]
     yaw, pitch = rotor.look(name, view)
     out = []
     for r in places:
@@ -362,13 +377,14 @@ def blade_frames(s, rotor, name, view, picture, first, distance, places, rng):
     return out
 
 
-def blade_picture(scan, first, last, rng):
-    """拉平的一条叶片：天空前面一片灰白的叶片，有编号、警示带，还没有缺陷"""
+def blade_picture(s, rotor, name, view, first, last, rng):
+    """一条叶片：天空前面一片灰白的叶片，有编号、警示带，还没有缺陷"""
     h = int((last - first) * 100)
     picture = np.full((h, 384, 3), (225, 170, 125), np.uint8)
-    edges = np.array([scan.edges(first + (y + 0.5) / 100.0) for y in range(0, h, 20)])
-    y = np.arange(h)
-    left, right = [np.interp(y, np.arange(0, h, 20), edges[:, k]) * 100.0 + 192.0 for k in (0, 1)]
+    _, sign = chord_way(rotor, name, view)
+    chord = np.array([s.section(first + (y + 0.5) / 100.0)[0] for y in range(h)])
+    ends = np.sort(np.stack([sign * 0.3 * chord, -sign * 0.7 * chord], 1) * 100.0 + 192.0, 1)
+    left, right = ends[:, 0], ends[:, 1]
     x = np.arange(384)[None, :]
     inside = (x > left[:, None]) & (x < right[:, None])
     skin = np.linspace(150, 205, 384)[None, :, None] * np.array([1.0, 1.01, 1.01]) + rng.normal(0.0, 1.5, (h, 384, 1))
@@ -377,21 +393,18 @@ def blade_picture(scan, first, last, rng):
     skin = skin.copy()
     cv2.putText(skin, 'A7', (150, 330), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (70, 66, 62), 8, cv2.LINE_AA)
     picture[inside] = skin[inside]
-    return picture, left, right
+    return picture
 
 
 def test_blade_scan():
     """边飞边看一段叶片：裂纹、腐蚀都找得到，位置、大小差不多，编号和警示带不报；干净的那一段不报"""
-    s = site('wind_turbine')
+    s = thin_blade()
     rotor = s.rotor(math.radians(183.0), math.radians(62.0))
     rng = np.random.default_rng(8)
     inspector = Inspector(s, SHARE)
     for dirty in (True, False):
         scan = inspector.start_scan('blade', ['B'], [rotor.yaw, rotor.azimuth])
-        b = rotor.axes('B')[0]
-        v = rotor.at('B', 0.0, 45.0, 1.0) - rotor.hub
-        scan.t, scan.view, scan.distance = np.cross(b, -v), v, 9.0
-        picture, left, right = blade_picture(scan, 14.0, 28.0, rng)
+        picture = blade_picture(s, rotor, 'B', 45.0, 14.0, 28.0, rng)
         if dirty:
             line = np.array([[165, 700], [180, 706], [195, 699], [212, 704]], np.int32)         # 横着的裂纹，21.0 m，47 cm
             cv2.polylines(picture, [line], False, (45, 45, 48), 3, cv2.LINE_AA)
@@ -399,7 +412,6 @@ def test_blade_scan():
             cv2.ellipse(patch, (195, 1050), (11, 17), 10, 0, 360, 255, -1)                       # 腐蚀，24.5 m，22 x 34 cm
             speck = rng.uniform(0.6, 1.3, (*picture.shape[:2], 1)) * np.array([70, 85, 100])
             picture[patch > 0] = np.clip(speck, 0, 255).astype(np.uint8)[patch > 0]
-        scan.t = scan.view = None
         for f in blade_frames(s, rotor, 'B', 45.0, picture, 14.0, 9.0, np.arange(16.0, 26.1, 0.8), rng):
             assert scan.add(f) > 2.0
         found, seen = inspector.finish_scan(scan)
@@ -410,6 +422,8 @@ def test_blade_scan():
             continue
         by = {f.kind: f for f in found}
         assert sorted(f.kind for f in found) == ['crack', 'erosion'], [f.text for f in found]
+        for name, x, r in (('crack', -0.04, 21.0), ('erosion', 0.03, 24.5)):        # 在空间里的位置
+            assert math.dist(by[name].position, rotor.at('B', r) + x * chord_way(rotor, 'B', 45.0)[0]) < 0.12
         crack, patch = [blade.unpack(message(by[k]), inspector.rules('blade')) for k in ('crack', 'erosion')]
         assert crack['r'] == pytest.approx(21.0, abs=0.25) and crack['length'] == pytest.approx(0.47, abs=0.14) and crack['across']
         assert patch['r'] == pytest.approx(24.5, abs=0.25) and 300.0 < patch['area'] < 1300.0
@@ -417,7 +431,7 @@ def test_blade_scan():
 
 def test_blade_offset():
     """叶片不在算出来的地方：沿着飞一趟，偏多少量得出来；量准以后再看，只在附近找边也对得上"""
-    s = site('wind_turbine')
+    s = thin_blade()
     guess, real = s.rotor(3.2, 1.1), s.rotor(3.2, 1.1, {'B': (0.25, -0.2, 0.010, 0.012)})
     rng = np.random.default_rng(4)
     rules = Inspector(s, SHARE).rules('blade')
@@ -426,10 +440,7 @@ def test_blade_offset():
         out = np.zeros((5, strip.shape[0] // 4, 96), np.float32)
         out[0] = 1.0
         return out
-    scan = blade.BladeScan(s, real, 'B', None, rules)
-    scan.view = real.at('B', 0.0, 45.0, 1.0) - real.at('B', 0.0)
-    scan.t = real.at('B', 0.0, 45.0, 0.0, 1.0) - real.at('B', 0.0)
-    picture = blade_picture(scan, 12.0, 30.0, rng)[0]
+    picture = blade_picture(s, real, 'B', 45.0, 12.0, 30.0, rng)
     frames = blade_frames(s, real, 'B', 45.0, picture, 12.0, 9.0, np.arange(14.0, 28.1, 0.7), rng)
     right = guess.at('B', 0.0, 45.0, 0.0, 1.0) - guess.at('B', 0.0)
     for rotor, known in ((guess, False), (s.rotor(3.2, 1.1, {'B': (0.25, -0.2, 0.010, 0.012)}), True)):

@@ -123,6 +123,9 @@ def score_blades(report, truth, site):
             print(f'沿着叶片看过以后，{len(fixed.offsets)} 片叶片的位置最多差 {worst:.2f} m')
         print(f'停机角度：机头差 {math.degrees(math.remainder(seen.yaw - real.yaw, 2 * math.pi)):+.1f} 度，叶片差 {math.degrees(math.remainder(seen.azimuth - real.azimuth, 2 * math.pi)):+.1f} 度，叶尖最多差 {off:.2f} m')
     got = [r for r in report['results'] if r['task'] == 'blade' and r['item'] and r['level'] not in (NORMAL, UNKNOWN)]
+
+    def face(r):
+        return list(blade.PLACES)[int(r['detail'][0])]
     total = found = named = placed = graded = 0
     away, size, length = [], [], []
     for name, faults in truth['blades'].items():
@@ -133,10 +136,10 @@ def score_blades(report, truth, site):
             if not near:
                 notes.append(f'漏报 {title}')
                 continue
-            r = min(near, key=lambda k: (k['kind'] != d['kind'], abs(k['detail'][1] - d['r'])))
+            r = min(near, key=lambda k: (k['kind'] != d['kind'], face(k) != d['at'], abs(k['detail'][1] - d['r'])))
             got.remove(r)
             found += 1
-            place = list(blade.PLACES)[int(r['detail'][0])]
+            place = face(r)
             across = abs(math.sin(math.radians(d.get('angle', 0.0)))) > 0.7
             level = blade.grade(d['kind'], 100.0 * d['length'], d['area'], across, d['at'], rules)
             named += r['kind'] == d['kind']
