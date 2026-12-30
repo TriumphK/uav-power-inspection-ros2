@@ -1,3 +1,10 @@
-[{"name": "烟 0.4", "run": "peek", "env": "WORLD=storage SITE=storage_station GLOW=0.4 SPOTS='62.5,25.5,8/135/36 29.7,41.6,11/-20/18'"},
- {"name": "烟 0.8", "run": "peek", "env": "WORLD=storage SITE=storage_station GLOW=0.8 SPOTS='62.5,25.5,8/135/36 29.7,41.6,11/-20/18'"},
- {"name": "烟 1.2", "run": "peek", "env": "WORLD=storage SITE=storage_station GLOW=1.2 SPOTS='62.5,25.5,8/135/36 29.7,41.6,11/-20/18'"}]
+[{"name": "馈线 1 架", "run": "scan", "env": "KIND=feeder UAVS=1 IMGS=24"},
+ {"name": "馈线 3 架", "run": "scan", "env": "KIND=feeder UAVS=3 IMGS=24"},
+ {"name": "馈线 5 架，风 5 m/s", "run": "scan", "env": "KIND=feeder UAVS=5 IMGS=24 SIMARGS='wind:=5.0 wind_yaw:=0.8'"},
+ {"name": "馈线 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=feeder UAVS=3 IMGS=24 SIMARGS='flight:=px4'"},
+ {"name": "变电站 1 架", "run": "scan", "env": "KIND=yard UAVS=1 IMGS=24"},
+ {"name": "变电站 3 架", "run": "scan", "env": "KIND=yard UAVS=3 IMGS=24"},
+ {"name": "变电站 5 架，风 5 m/s", "run": "scan", "env": "KIND=yard UAVS=5 IMGS=24 SIMARGS='wind:=5.0 wind_yaw:=0.8'"},
+ {"name": "变电站 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=yard UAVS=3 IMGS=24 SIMARGS='flight:=px4'"},
+ {"name": "馈线截图", "run": "shot", "env": "WHAT=feeder"},
+ {"name": "变电站截图", "run": "shot", "env": "WHAT=yard"}]

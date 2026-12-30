@@ -72,5 +72,31 @@ if what == 'turbine':
         near_ = lambda u: S[u].mode == UavState.TASK and v3(u) < .2 and math.dist(p3(u), skin(p3(u))) < 7.4
         if not until(lambda: any(near_(u) for u in S), 300): break
         u = next(u for u in S if near_(u)); p = p3(u); q = skin(p); d = (q - p) / math.dist(p, q); s = np.cross(d, (0, 0, 1)); s /= np.linalg.norm(s); eye = p - 2.3 * d + 1.0 * s * (1 if k % 2 else -1) + np.array([0, 0, .7]); look(tuple(eye), tuple(q)); grab(f'turbine_close_{k}', 1.5); time.sleep(4)
+def over(u, back, side, up, ahead, down):
+    p, y = G[u], S[u].yaw; f, l = (math.cos(y), math.sin(y)), (-math.sin(y), math.cos(y))
+    look((p.x - back * f[0] + side * l[0], p.y - back * f[1] + side * l[1], p.z + up), (p.x + ahead * f[0], p.y + ahead * f[1], p.z - down))
+speed = lambda u: math.sqrt(S[u].velocity.x ** 2 + S[u].velocity.y ** 2 + S[u].velocity.z ** 2)
+if what == 'feeder':
+    look((-30, -62, 48), (170, 40, 0)); grab('feeder_world_a', 8); look((60, -40, 26), (120, 6, 4)); grab('feeder_world_b', 3)
+    for k, (x0, x1) in enumerate(((66, 80), (180, 196), (292, 304), (425, 440))):
+        near_ = lambda u: S[u].mode == UavState.TASK and speed(u) > 3.5 and x0 < G[u].x < x1 and G[u].z > 18.5 and -8 < G[u].y < 75
+        if until(lambda: any(near_(u) for u in S), 240): u = next(u for u in S if near_(u)); over(u, 4.5, 1.5, 2.4, 16, 9); grab(f'feeder_mission_{k}', 0)
+    for k in range(6):
+        near_ = lambda u: S[u].mode == UavState.TASK and speed(u) < .15 and G[u].z < 19.5 and G[u].x > 30
+        if not until(lambda: any(near_(u) for u in S), 200): break
+        u = next(u for u in S if near_(u)); over(u, 3.2, 1.2, 1.6, 11, 9); grab(f'feeder_close_{k}', 1.0); time.sleep(6)
+if what == 'yard':
+    look((-20, -22, 27), (19, 32, 1)); grab('yard_world_a', 8); look((52, -14, 24), (18, 32, 1)); grab('yard_world_b', 3)
+    until(lambda: len(S) >= 3 and all(S[u].mode == UavState.TASK for u in S) and all(G[u].x > 0 for u in S)); time.sleep(12); look((-6, 34, 17), (18, 38, 6)); grab('yard_mission_a', 1); look((18, 8, 17), (18, 40, 6)); grab('yard_mission_b', 1)
+    for k in range(6):
+        near_ = lambda u: S[u].mode == UavState.TASK and speed(u) < .15 and G[u].x > 0
+        if not until(lambda: any(near_(u) for u in S), 200): break
+        u = [u for u in S if near_(u)][k % max(1, len([u for u in S if near_(u)]))]; over(u, 3.0, 1.4 * (1 if k % 2 else -1), 1.5, 6, 6); grab(f'yard_close_{k}', 1.0); time.sleep(5)
+if what == 'storage':
+    look((-20, -16, 25), (38, 24, 0)); grab('storage_world_a', 8); look((84, -14, 22), (30, 24, 0)); grab('storage_world_b', 3)
+    until(lambda: any(math.dist((G[u].x, G[u].y), (56, 32)) < 11 and speed(u) < .2 for u in S)); u = next(u for u in S if math.dist((G[u].x, G[u].y), (56, 32)) < 11 and speed(u) < .2); over(u, 3.4, 1.6, 1.7, 8, 6); grab('storage_find_a', .3)
+    until(lambda: any(27 < math.dist((G[u].x, G[u].y), (56, 32)) < 29.5 and speed(u) < .15 and G[u].z > 10 for u in S)); u = next(u for u in S if 27 < math.dist((G[u].x, G[u].y), (56, 32)) < 29.5 and G[u].z > 10)
+    for k, (b, d, h) in enumerate(((3.4, 1.5, 1.5), (3.4, -1.5, 1.5), (5.5, 2.5, 2.5))): over(u, b, d, h, 20, 6); grab(f'storage_watch_{k}', 1.0)
+    look((26, 62, 30), (44, 26, 2)); grab('storage_mission_a', 1.5); look((6, 6, 26), (44, 28, 2)); grab('storage_mission_b', 6)
 if what == 'rviz': time.sleep(25); grab('rviz_vee', 0, False); subprocess.run(['ros2', 'run', 'uav_fleet', 'uavctl.py', 'pattern', 'cross']); time.sleep(12); grab('rviz_cross', 0, False)
 os._exit(0)

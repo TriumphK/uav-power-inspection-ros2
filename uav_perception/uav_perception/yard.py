@@ -145,6 +145,7 @@ def find_needle(red, u, v, radius, white, start, sweep):
     """
         指针指着多少度（12 点是 0，顺时针）。返回 (角度, 有多明显 0 到 1)
         ---从里到外分四段，每一段都黑才是指针；数字、刻度只黑其中一段
+        ---有多明显：比别的方向上最像的那一处多多少。指针在图上只有半个像素宽，黑得不多，但是别的方向上几乎没有
         ---只看红色通道：红色的那根细针（记最高温度的）在红色通道里和白底一样亮，自然看不见
     """
     angles = np.radians(np.arange(start - 6.0, start + sweep + 6.0, 0.5))
@@ -161,7 +162,8 @@ def find_needle(red, u, v, radius, white, start, sweep):
     near = slice(max(0, k - 14), min(len(angles), k + 15))
     weight = np.maximum(parts[:, near].mean(0) - 0.35 * parts[:, near].mean(0).max(), 0.0)      # 靠外的那几段离圆心远，指得准，一起平均
     angle = float((angles[near] * weight).sum() / max(1e-6, weight.sum()))
-    return math.degrees(angle), float(least[k])
+    others = least[np.abs(np.arange(len(least)) - k) > 24]
+    return math.degrees(angle), float(least[k] - max(0.0, float(others.max())))
 
 
 def read_meter(image, camera, meter, scale, rules):
@@ -198,7 +200,7 @@ def read_meter(image, camera, meter, scale, rules):
     angle, clear = find_needle(flat[..., 2], u, v, radius / 0.93, white, start, sweep)
     out['picture'] = cv2.resize(flat, (240, 240), interpolation=cv2.INTER_CUBIC)
     if clear >= rules['needle']:
-        out.update(value=min(max(low + (angle - start) / sweep * (high - low), low), high), sure=min(1.0, sure) * min(1.0, 2.0 * clear))
+        out.update(value=min(max(low + (angle - start) / sweep * (high - low), low), high), sure=min(1.0, sure) * min(1.0, 5.0 * clear))
     return out
 
 
