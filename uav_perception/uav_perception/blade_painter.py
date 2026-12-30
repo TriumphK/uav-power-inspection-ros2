@@ -183,14 +183,16 @@ def paint(rng, h=384, w=384, clean=0.4):
         c, d = np.sort(rng.uniform(0, w, 2))
         k = ((y[:, None] > a) & (y[:, None] < b) & (x > c) & (x < d)).astype(np.float32)
         skin = skin + k[..., None] * rng.uniform(-18, 14)
-    if rng.random() < 0.35:             # 机舱、塔筒、别的叶片的影子：一条直边，或者一个尖角
+    for _ in range(rng.integers(1, 3) if rng.random() < 0.38 else 0):       # 机舱、塔筒、别的叶片的影子：一条边，或者一个尖角，边可能是弯的
         px, py = rng.uniform(float(left.min()), float(right.max())), rng.uniform(0, h)
         turn = rng.uniform(0, 2 * math.pi)
-        k = (x - px) * math.cos(turn) + (y[:, None] - py) * math.sin(turn) > 0
-        if rng.random() < 0.6:
-            turn += rng.uniform(0.5, 2.8)
-            other = (x - px) * math.cos(turn) + (y[:, None] - py) * math.sin(turn) > 0
-            k = k & other if rng.random() < 0.6 else k | other
+        away = y[:, None] - py
+        bent = x - px + rng.uniform(-60, 60) * (away / h) ** 2
+        k = bent * math.cos(turn) + away * math.sin(turn) > 0
+        if rng.random() < 0.65:
+            turn += math.pi - np.exp(rng.uniform(math.log(0.08), math.log(2.4)))        # 尖的多一些
+            other = (x - px + rng.uniform(-60, 60) * (away / h) ** 2) * math.cos(turn) + away * math.sin(turn) > 0
+            k = k & other if rng.random() < 0.7 else k | other
         skin = skin * (1.0 - cv2.GaussianBlur(k.astype(np.float32), (0, 0), np.exp(rng.uniform(math.log(0.4), math.log(6))))[..., None] * rng.uniform(0.15, 0.6))
     if rng.random() < 0.3:              # 警示带
         a = rng.uniform(-40, h)
