@@ -4,6 +4,8 @@
 - **编队**：人字、一字、纵队、十字、环抱线路五种队形，飞行中随时换；任何一架都能单独指挥，叫回来就归队。每架自己避开别的飞机和障碍物，见 [uav_fleet](uav_fleet/README.md)
 - **室外巡线**：编队沿 220 kV 双回线路走，两侧同时看绝缘子和线夹；发现有问题的，派一架脱队抵近再看，编队不停。见 [uav_inspection](uav_inspection/README.md)
 - **室内供电小室**：几架分头去不同的房间，测温、看柜子的指示灯和旋钮、找有没有人，按房间记录。人旁边不过去
+- **光伏电站**：几架并排，一架看一排，一边飞一边看每块组件的温度，不用停；有问题的分头抵近再看，最后估一估少发多少电
+- **风机叶片**：先在机头前面看一眼，算出叶片停在哪个角度；再一架一片，沿着叶片飞四趟，找腐蚀、裂纹、雷击，给出离叶根多远、在哪一面、多大、什么等级
 - **机载识别**：全在机载电脑的 CPU 上算，不用显卡，只回传文字和有问题的小图，见 [uav_perception](uav_perception/README.md)
 - **定点降落**：停机坪上贴大码套小码的标识，固定的、会走的都能落，见 [uav_landing](uav_landing/README.md)。追会走的平台有两种算法，二选一：调好的规则，强化学习训练出来的网络，见 [uav_rl_landing](uav_rl_landing/README.md)
 - **飞控**：PX4，或者不用装 PX4 的内置飞控，接口一样，见 [uav_autopilot](uav_autopilot/README.md)
@@ -19,6 +21,10 @@
 | 供电小室 | 抵近看绝缘子 | 落到会走的平台上 |
 | --- | --- | --- |
 | ![供电小室](doc/images/station_world.jpg) | ![抵近看绝缘子](doc/images/line_scout.jpg) | ![落到会走的平台上](doc/images/platform.jpg) |
+
+| 三架并排扫光伏 | 三架各看一片叶片 |
+| --- | --- |
+| ![三架并排扫光伏](doc/images/solar_mission.jpg) | ![三架各看一片叶片](doc/images/turbine_mission.jpg) |
 
 ### 环境
 - Ubuntu 24.04
@@ -60,6 +66,16 @@ ros2 launch uav_simu line_world_launch.py uavs:=3
 ros2 launch uav_inspection line_inspection_launch.py uavs:=3
 ```
 
+光伏电站、风机叶片，也是三架：
+
+```bash
+ros2 launch uav_simu solar_world_launch.py uavs:=3
+ros2 launch uav_inspection solar_inspection_launch.py uavs:=3
+
+ros2 launch uav_simu turbine_world_launch.py uavs:=3
+ros2 launch uav_inspection turbine_inspection_launch.py uavs:=3
+```
+
 一架看供电小室：
 
 ```bash
@@ -91,16 +107,19 @@ ros2 run uav_fleet uavctl.py home                               # 全部返航
 | --- | --- | --- | --- |
 | 编队巡线，3 架或者 5 架 | `uav_simu line_world_launch.py uavs:=3` | `uav_inspection line_inspection_launch.py uavs:=3` | [md](uav_inspection/doc/line_inspection_launch.md) |
 | 供电小室巡检，1 到 3 架 | `uav_simu station_world_launch.py uavs:=1` | `uav_inspection room_inspection_launch.py uavs:=1` | [md](uav_inspection/doc/room_inspection_launch.md) |
+| 扫光伏方阵，1 到 5 架 | `uav_simu solar_world_launch.py uavs:=3` | `uav_inspection solar_inspection_launch.py uavs:=3` | [md](uav_inspection/doc/solar_inspection_launch.md) |
+| 看风机叶片，1 到 5 架 | `uav_simu turbine_world_launch.py uavs:=3` | `uav_inspection turbine_inspection_launch.py uavs:=3` | [md](uav_inspection/doc/turbine_inspection_launch.md) |
 | 编队、换队形、单独指挥 | `uav_simu line_world_launch.py` | `uav_fleet fleet_launch.py`、`ros2 run uav_fleet uavctl.py` | [md](uav_fleet/doc/uavctl.md) |
 | 落到停机坪、会走的平台上 | `uav_simu line_world_launch.py platform_motion:=circle` | 同上，加 `uav_landing landing_marker_launch.py` | [md](uav_landing/README.md) |
 | 用强化学习的网络降落 | 同上 | 同上，`fleet_launch.py` 加上 `landing_policy:=网络文件` | [md](uav_rl_landing/README.md) |
 | 用 PX4 | `uav_simu line_world_launch.py flight:=px4` | 和上面一样 | [md](uav_autopilot/doc/px4_sitl_launch.md) |
 | 电脑慢，不开 Gazebo | `uav_simu fast_sim_launch.py uavs:=5` | `uav_fleet fleet_launch.py uavs:=5 rviz:=true` | [md](uav_simu/doc/fast_sim_launch.md) |
 | 自动测试飞行，打印一张表 | `uav_simu line_world_launch.py` | `ros2 run uav_simu flight_trial.py` | [md](uav_simu/doc/flight_trial.md) |
-| 换成自己的线路、小室 | 改一份 yaml | `uav_simu gz_world_launch.py site:=自己的.yaml` | [md](uav_sites/README.md) |
+| 换成自己的线路、小室、光伏方阵、风机 | 改一份 yaml | `uav_simu gz_world_launch.py site:=自己的.yaml` | [md](uav_sites/README.md) |
 | 打印停机坪标识、柜子标识牌 | 不用启动 | `ros2 run uav_landing make_pad.py` | [md](uav_landing/doc/make_pad.md) |
 | 重新训练降落的网络 | 不用启动 | `ros2 run uav_rl_landing train_landing` | [md](uav_rl_landing/doc/train_landing.md) |
 | 重新训练看绝缘子的网络 | 不用启动 | `uav_perception/scripts/train_insulator.py` | [md](uav_perception/doc/train_insulator.md) |
+| 重新训练看光伏组件、叶片的网络 | 不用启动 | `uav_perception/scripts/train_solar.py`、`train_blade.py` | [md](uav_perception/doc/train_solar.md)、[md](uav_perception/doc/train_blade.md) |
 
 除了写明 `ros2 run` 的，命令都是 `ros2 launch 包名 文件名`。常见问题见 [gz_world_launch.md](uav_simu/doc/gz_world_launch.md#常见问题)。
 
@@ -110,16 +129,16 @@ ros2 run uav_fleet uavctl.py home                               # 全部返航
 | --- | --- |
 | [uav_interfaces](uav_interfaces/README.md) | 消息、服务和动作 |
 | [uav_core](uav_core/README.md) | 算法，和 ROS 无关：控制、编队、避碰、路线、降落、状态机、快速仿真 |
-| [uav_sites](uav_sites/README.md) | 站点配置：线路、小室的尺寸和设备 |
+| [uav_sites](uav_sites/README.md) | 站点配置：线路、小室、光伏方阵、风机的尺寸和设备 |
 | [uav_description](uav_description/README.md) | 两种机型：x500、fast250，会走的平台 |
-| [uav_gz_plugins](uav_gz_plugins/README.md) | 内置飞控，Gazebo 插件 |
-| [uav_simu](uav_simu/README.md) | 两个场景、会走的平台、快速仿真、自动测试 |
+| [uav_gz_plugins](uav_gz_plugins/README.md) | Gazebo 插件：内置飞控、云台 |
+| [uav_simu](uav_simu/README.md) | 四个场景、会走的平台、快速仿真、自动测试 |
 | [uav_autopilot](uav_autopilot/README.md) | 接飞控：内置的、PX4 |
 | [uav_fleet](uav_fleet/README.md) | 单机状态机、编队管理、命令行 |
 | [uav_landing](uav_landing/README.md) | 停机坪标识：生成、识别 |
 | [uav_rl_landing](uav_rl_landing/README.md) | 强化学习降落：训练、比较 |
-| [uav_perception](uav_perception/README.md) | 机载识别：测温、人员、机柜、绝缘子 |
-| [uav_inspection](uav_inspection/README.md) | 巡线、小室巡检的任务，报告 |
+| [uav_perception](uav_perception/README.md) | 机载识别：测温、人员、机柜、绝缘子、光伏组件、叶片 |
+| [uav_inspection](uav_inspection/README.md) | 巡线、小室、光伏、风机四种巡检任务，报告 |
 | `uav_power_inspection` | 元功能包，`colcon build --packages-up-to uav_power_inspection` 编译全部 |
 
 更多内容：
@@ -127,7 +146,7 @@ ros2 run uav_fleet uavctl.py home                               # 全部返航
 - [参考了哪些资料](doc/references.md)
 
 ### 下一步
-真机、真的线路和柜子都还没有试过。建议按这个顺序：
+真机、真的线路、柜子、光伏板和叶片都还没有试过。建议按这个顺序：
 1. 一架 x500 加 PX4，只装向下的相机，在空地上试起飞、悬停、定点降落，[做法](uav_autopilot/doc/px4_autopilot_node.md)
 2. 平台先停着，再慢慢加速，试着落上去
 3. 三架在空地上排队形，间距先放到 6 m 以上
@@ -142,6 +161,7 @@ ros2 run uav_fleet uavctl.py home                               # 全部返航
 | x500 的网格 | [PX4-gazebo-models](https://github.com/PX4/PX4-gazebo-models) | BSD 3-Clause |
 | 站着的人的模型 | [gazebo_models](https://github.com/osrf/gazebo_models) 的 `person_standing`，Marina Kollmitz | CC BY 3.0 |
 | 找人的网络 `yolox_nano.onnx` | [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX)，Megvii | Apache-2.0 |
+| 判断光伏组件的网络 `solar.onnx` 的训练图，图没有放进来 | [InfraredSolarModules](https://github.com/RaptorMaps/InfraredSolarModules)，Raptor Maps | MIT |
 | 停机坪和柜子的标识码 | [AprilTag](https://github.com/AprilRobotics/apriltag) 的 `tag36h11`、`tagCustom48h12` | BSD 2-Clause |
 
 fast250 的尺寸参照浙大 FAST 实验室开源的 [Fast-Drone-250](https://github.com/ZJU-FAST-Lab/Fast-Drone-250)，模型是自己画的，没有用它的代码和文件。

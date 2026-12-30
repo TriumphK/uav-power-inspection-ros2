@@ -145,7 +145,8 @@ class SolarScan:
         for c, k in keys:
             box = site.cell_box(c, k)
             patches.append(hot.flatten(frame.celsius, *box, 2 * PATCH[0], 2 * PATCH[1]))
-            colors.append(look.flatten(frame.color, *box, 2 * PATCH[0], 2 * PATCH[1]))
+            # 先裁大一点再缩小，离得近时细细的栅线才不会混成花纹
+            colors.append(cv2.resize(look.flatten(frame.color, *box, 6 * PATCH[0], 6 * PATCH[1]), (2 * PATCH[0], 2 * PATCH[1]), interpolation=cv2.INTER_AREA))
         middle = np.array([0.5 * frame.thermal_camera.width, 0.5 * frame.thermal_camera.height])
         for (c, k), patch, color in zip(keys, patches, colors):
             name = f'{table.id}-{"DU"[k]}{c + 1}'

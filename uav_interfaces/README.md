@@ -22,5 +22,6 @@
 | `/uavN/command` | [UavCommand](srv/UavCommand.srv) | 单独指挥一架：起飞、去一个点、停、归队、降落、返航、紧急停桨 |
 | `/uavN/fly_path` | [FlyPath](action/FlyPath.action) | 让一架自己飞一段，在编队里就先脱队，做完可以自己归队 |
 | `/uavN/inspect` | [Inspect](srv/Inspect.srv) | 让一架看一看面前的设备，机载电脑当场算完再答复 |
+| `/uavN/scan` | [Scan](srv/Scan.srv) | 让一架边飞边看，停下来时答复这一路看到了什么 |
 
-坐标系都是 `map`：x 沿线路（或者走廊），y 朝左，z 朝上，单位 m；航向从 x 轴逆时针，单位 rad。
+坐标系都是 `map`：x 沿线路（或者走廊；光伏场站是朝东），y 朝左，z 朝上，单位 m；航向从 x 轴逆时针，单位 rad。

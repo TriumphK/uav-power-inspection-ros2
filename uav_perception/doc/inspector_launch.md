@@ -8,7 +8,7 @@ ros2 launch uav_perception inspector_launch.py uavs:=3
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `uavs`、`first` | `3`、`1` | 几架、从几号开始 |
-| `model` | `x500` | 相机装在哪里，读 `config/` 里同名的 yaml |
+| `model` | `x500` | 相机装在哪里，读 `config/` 里同名的 yaml；站点要云台时读 `x500_gimbal.yaml` |
 | `site` | `line_220kv` | 站点，设备在哪里从里面读 |
 | `folder` | `~/uav_inspection` | 图片存在机载电脑的哪里 |
 | `shots` | `2` | 每次看几张 |

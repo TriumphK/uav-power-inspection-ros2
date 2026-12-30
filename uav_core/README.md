@@ -7,7 +7,7 @@
 | [flight_controller.hpp](include/uav_core/flight_controller.hpp) | 级联控制：位置、速度、姿态、角速度，结构和 PX4 一样 |
 | [simple_autopilot.hpp](include/uav_core/simple_autopilot.hpp) | 内置飞控：解锁、落地判断、机载电脑断了自己悬停再降落、耗电 |
 | [path_follower.hpp](include/uav_core/path_follower.hpp) | 沿航点飞：拐弯处自动减速、停留、转到指定的朝向 |
-| [world_map.hpp](include/uav_core/world_map.hpp) | 障碍物地图和绕路 |
+| [world_map.hpp](include/uav_core/world_map.hpp) | 障碍物地图和绕路：线路从上面翻过去，室内在平面图上绕，风机叶片之间在三维格子里找 |
 | [formation.hpp](include/uav_core/formation.hpp) | 五种队形、谁去哪个位置 |
 | [safety_filter.hpp](include/uav_core/safety_filter.hpp) | 避开邻机、障碍物、边界 |
 | [fleet_manager.hpp](include/uav_core/fleet_manager.hpp) | 编队管理 |
