@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        args: ['--net smoke --steps 4500 --seed 1', '--net smoke --steps 7000 --seed 2', '--net smoke --steps 7000 --seed 3']
+        args: ['--net door --steps 6000 --seed 3', '--net door --steps 8000 --seed 4']
     steps:
       - uses: actions/checkout@v5
       - name: deps

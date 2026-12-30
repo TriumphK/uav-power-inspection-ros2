@@ -174,8 +174,13 @@ class Cabin:
                 self.door(quad, plate, inside, c, s, turn, light)
             for z in (self.base + 0.05, self.base + tall - 0.06):
                 plate(-0.5 * long, 0.5 * long, z - 0.05, z + 0.05, look['trim'])
-            if look['mark'] is not None:                    # 门上面的字牌
-                plate(look['mark'][0], look['mark'][0] + 0.5, self.base + tall - 0.3, self.base + tall - 0.12, look['mark'][1:])
+            for x in (-0.5 * long, 0.5 * long - look['post']) if look['post'] else ():      # 两头的角柱
+                plate(x, x + look['post'], self.base, self.base + tall, look['trim'] * look['dark'])
+            for x, size, color in look['marks']:            # 字牌：多半在门上面，也有贴在别处的
+                z = self.base + tall - 0.04 - size[1]
+                plate(x * s, x * s + size[0], z, z + size[1], color)
+                for k in np.arange(0.18, 0.8, 0.17):        # 牌上的字
+                    plate(x * s + k * size[0], x * s + (k + 0.1) * size[0], z + 0.25 * size[1], z + 0.75 * size[1], 255.0 - np.asarray(color) if min(color) > 90 else [235, 235, 235])
             if look['shade']:                               # 旁边的东西的影子落在这一面上，一大块
                 a, b = sorted(stage.rng.uniform(-0.5, 0.5, 2) * long)
                 quad([[a, y, self.base], [b, y, self.base], [b + 0.3, y, self.base + tall * stage.rng.uniform(0.4, 1.0)], [a + 0.3, y, self.base + tall * stage.rng.uniform(0.4, 1.0)]], [10, 10, 10], 0.75 * (1.0 - stage.soft))
@@ -277,11 +282,17 @@ def cabin_look(rng):
         leaf = np.array([rng.uniform(40, 200)] * 3) + rng.normal(0, 15, 3)
     louvre = [(rng.uniform(0.04, 0.10), rng.uniform(0.18, 0.4)), (rng.uniform(0.62, 0.78), rng.uniform(0.86, 0.95))]
     louvre = [k for k in louvre if rng.random() < 0.65] if rng.random() < 0.9 else [(0.05, 0.95)]
+    gap, marks = (long - count * wide) / (count + 1), []
+    for _ in range(rng.integers(0, 4)):
+        size = (rng.uniform(0.35, 0.9), rng.uniform(0.12, 0.3))
+        above = -0.5 * long + gap + 0.5 * wide + int(rng.integers(0, count)) * (wide + gap) - 0.5 * size[0] + rng.normal(0, 0.1)
+        plain = [[150, 70, 20], [40, 40, 190], [60, 130, 40], [30, 30, 30], [235, 235, 235], [40, 200, 235]]
+        marks.append((above if rng.random() < 0.7 else rng.uniform(-0.5, 0.4) * long, size, np.array(plain[rng.integers(0, 6)], float) * rng.uniform(0.7, 1.1)))
     return {'size': [long, rng.uniform(2.2, 2.7), tall], 'base': rng.uniform(0.05, 0.7), 'color': color, 'stone': np.ones(3) * rng.uniform(110, 190), 'trim': color * rng.uniform(0.6, 1.05),
             'count': count, 'door': (wide, rng.uniform(0.68, 0.88) * tall, rng.uniform(0.08, 0.25)), 'single': rng.random() < 0.3, 'seam': leaf * rng.uniform(0.35, 0.8), 'leaf': leaf, 'louvre': louvre,
             'handle': np.ones(3) * (rng.uniform(20, 70) if rng.random() < 0.7 else rng.uniform(180, 240)), 'sticker': [40, 200, 235] if rng.random() < 0.5 else None, 'back': rng.uniform(0.7, 1.1),
             'inner': rng.uniform(8, 60), 'rack': np.array([[70, 65, 60], [110, 110, 112], [120, 90, 45], [60, 60, 62], [45, 80, 50]][rng.integers(0, 5)], float), 'shelf': rng.uniform(0.18, 0.55),
-            'rib': rng.uniform(0.12, 0.3) if rng.random() < 0.25 else 0.0, 'mark': [rng.uniform(-0.45, 0.3) * long, *rng.uniform(20, 230, 3)] if rng.random() < 0.6 else None, 'shade': rng.random() < 0.3}
+            'rib': rng.uniform(0.12, 0.3) if rng.random() < 0.25 else 0.0, 'marks': marks, 'post': rng.uniform(0.06, 0.2) if rng.random() < 0.6 else 0.0, 'dark': rng.uniform(0.6, 1.1), 'shade': rng.random() < 0.3}
 
 
 # ---------- 别的东西 ----------
