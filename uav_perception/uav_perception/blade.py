@@ -436,12 +436,12 @@ class BladeScan:
         return [self.clear(strip, line, 1 if side == 0 else -1) for side, line in enumerate(out)]
 
     @staticmethod
-    def clear(strip, line, toward, most=12):
-        """边上还混着天和地的地方，一点一点往里让，最多 most 个像素"""
+    def clear(strip, line, toward, most=40):
+        """边上还混着天和地的地方，一点一点往里让，最多 most 个像素。让了这么多还是天和地，这一行多半对错了，就当成没看到"""
         k = np.round(line).astype(int)[:, None] + toward * np.arange(3, most + 5)
         like = blade_like(strip[np.arange(len(line))[:, None], np.clip(k, 0, strip.shape[1] - 1)])
         good = np.lib.stride_tricks.sliding_window_view(like, 2, 1).all(2)       # 连着两个像素都像才算
-        step = np.where(good.any(1), np.argmax(good, 1), 0).astype(np.float32)
+        step = np.where(good.any(1), np.argmax(good, 1), strip.shape[1]).astype(np.float32)
         return line + toward * cv2.dilate(cv2.medianBlur(step[:, None], 5), np.ones((9, 1), np.uint8))[:, 0]
 
     def offset(self):

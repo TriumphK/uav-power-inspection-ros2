@@ -15,7 +15,7 @@ from uav_perception.blade_painter import SKIP, load_photos, paint
 
 """
     训练看叶片的小网络，导出成 ONNX
-    ---要装 PyTorch：pip install torch --index-url https://download.pytorch.org/whl/cpu ，不用显卡，四核电脑大约一个小时
+    ---要装 PyTorch：pip install torch --index-url https://download.pytorch.org/whl/cpu ，不用显卡，四核电脑大约一个半小时
     ---python3 scripts/train_blade.py --output models/blade.onnx
     ---有自己的照片时加上 --photos 文件夹，格式见 uav_perception/blade_painter.py 的 load_photos
 """
@@ -106,11 +106,11 @@ def main():
     parser = argparse.ArgumentParser(description='训练看叶片的小网络')
     parser.add_argument('--output', default='blade.onnx')
     parser.add_argument('--photos', default='', help='自己的照片，有就掺进去')
-    parser.add_argument('--steps', type=int, default=9000)
+    parser.add_argument('--steps', type=int, default=13000)
     parser.add_argument('--batch', type=int, default=10)
     parser.add_argument('--size', type=int, nargs=2, default=(320, 384), help='一张多高多宽，像素')
     parser.add_argument('--workers', type=int, default=4)
-    parser.add_argument('--seed', type=int, default=1)
+    parser.add_argument('--seed', type=int, default=54)
     parser.add_argument('--weight', type=float, nargs=len(CLASSES), default=[1.0, 1.5, 2.5, 1.5, 1.0], help='每一类看重多少：大了漏得少，小了误报少')
     args = parser.parse_args()
     torch.manual_seed(args.seed)
