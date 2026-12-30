@@ -14,6 +14,7 @@
 | PX4 上锁以后自动记陀螺仪的零偏 | https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/gyro_calibration/GyroCalibration.cpp |
 | PX4 每种飞行模式要有什么才肯解锁 | https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/commander/ModeUtil/mode_requirements.cpp |
 | PX4 怎么接 Gazebo 的磁罗盘 | https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/simulation/gz_bridge/GZBridge.cpp |
+| PX4 不用磁罗盘，用双天线 RTK 定向 | https://docs.px4.io/main/en/gps_compass/u-blox_f9p_heading |
 
 ### 算法
 | 用在哪里 | 资料 | 链接 |
