@@ -22,9 +22,9 @@ from uav_perception.blade_painter import SKIP, load_photos, paint
 
 
 class Net(nn.Module):
-    """每 4 cm 见方给一个判断，往四周能看到 0.6 m；整个是卷积，图多长都行"""
+    """每 4 cm 见方给一个判断，往四周能看到 0.6 m 远；整个是卷积，图多长都行"""
 
-    def __init__(self, c=(12, 24, 36)):
+    def __init__(self, c=(16, 28, 40)):
         super().__init__()
 
         def layer(a, b, k, stride=1, dilation=1):
@@ -83,9 +83,9 @@ def exam(net, pictures):
             both[k] += ((guess == k) & (label == k)).sum()
             one[k] += ((guess == k) & use).sum()
             two[k] += (label == k).sum()
-        bad = chance[2:].sum(0) > 0.5
-        near = cv2.dilate(((label >= 2)).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0       # 不算分的那几格也在里面
-        for k in range(2, n):
+        bad = (chance[1:].sum(0) > 0.5) & use
+        near = cv2.dilate(((label >= 1) & use).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        for k in range(1, n):
             for part in regions(label == k):
                 if part.sum() < 3:
                     continue
@@ -93,11 +93,11 @@ def exam(net, pictures):
                 hit = part & bad
                 if hit.sum() >= max(1, 0.2 * part.sum()):
                     found[k] += 1
-                    named[k] += int(np.argmax(chance[2:][:, hit].sum(1)) == k - 2)
-        extra += sum(1 for part in regions(bad & ~near) if part.sum() >= 2 and not (near & (cv2.dilate(part.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)).any())
+                    named[k] += int(np.argmax(chance[1:][:, hit].sum(1)) == k - 1)
+        extra += sum(1 for part in regions(bad) if part.sum() >= 2 and not (part & near).any())
         meters += len(label) * STRIDE / 100.0
     print('每一格：重合度 ' + '，'.join(f'{c} {100.0 * both[k] / max(1, one[k] + two[k] - both[k]):.0f}%' for k, c in enumerate(CLASSES)))
-    for k in range(2, n):
+    for k in range(1, n):
         print(f'{CLASSES[k]}: {total[k]} 处，找到 {100.0 * found[k] / max(1, total[k]):.1f}%，其中类型对的 {100.0 * named[k] / max(1, found[k]):.1f}%')
     print(f'多报 {extra} 处，每 100 m 叶片 {100.0 * extra / meters:.2f} 处；每米 {1000.0 * spent / meters:.1f} ms')
 
@@ -119,7 +119,7 @@ def main():
     print(f'{sum(p.numel() for p in net.parameters())} 个参数')
     optimizer = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=1e-3)
     schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 6e-3, total_steps=args.steps)
-    weight = torch.tensor([0.5, 1.0, 3.0, 5.0, 3.0, 2.0])       # 缺陷只占很少几格，看重一点
+    weight = torch.tensor([1.0, 2.0, 3.0, 2.0, 1.5])        # 缺陷只占很少几格，看重一点
     average = {k: v.clone() for k, v in net.state_dict().items()}
     start = time.time()
     for step in range(args.steps):

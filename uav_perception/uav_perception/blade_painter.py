@@ -3,17 +3,18 @@ import math
 import cv2
 import numpy as np
 
-from uav_perception.blade import CLASSES, STRIDE
+from uav_perception.blade import CLASSES, STRIDE, inside_cells, wipe
 
 """
     画训练用的叶片：拉平以后的样子，1 cm 一个像素，叶片竖着在中间
     ---叶片缺陷的公开照片很少，许可也不清楚，所以先画。颜色、明暗、形状、背景都在很大的范围里随便变
+    ---画完以后和飞的时候一样，把叶片外面抹掉。边对得不会那么准，所以故意错开一点
     ---和仿真里的叶片贴图是两套画法，没有共用代码，免得只认得仿真里的样子
     ---有自己的照片时用 load_photos 掺进去
 """
 
 SKIP = 255          # 这一格一半一半，不算分
-OUTSIDE, CLEAN, EROSION, CRACK, BURN, OIL = range(len(CLASSES))
+CLEAN, EROSION, CRACK, BURN, OIL = range(len(CLASSES))
 
 
 def cloud(rng, h, w, cell):
@@ -91,7 +92,7 @@ def crack_line(rng, start, angle, length, bend):
     return points - points.mean(0) + np.array(start)
 
 
-def paint(rng, h=384, w=384, clean=0.2):
+def paint(rng, h=384, w=384, clean=0.4):
     """返回 (BGR 图, 每一格是什么 (h/4, w/4))"""
     tone = np.array([rng.uniform(205, 250), rng.uniform(212, 250), rng.uniform(212, 252)], np.float32)
     if rng.random() < 0.15:
@@ -130,24 +131,25 @@ def paint(rng, h=384, w=384, clean=0.2):
         a = rng.uniform(-1.5, 1.5)
         k = (x * a + y[:, None] > rng.uniform(0, h)).astype(np.float32)
         skin = skin * (1.0 - cv2.GaussianBlur(k, (0, 0), rng.uniform(0.8, 6))[..., None] * rng.uniform(0.15, 0.55))
-    if rng.random() < 0.22:             # 警示带
+    if rng.random() < 0.3:              # 警示带
         a = rng.uniform(-40, h)
         b = a + rng.uniform(40, 220)
         k = np.clip(np.minimum(y - a, b - y) + 0.5, 0, 1)[:, None, None]
         skin = skin * (1 - k) + k * np.array([rng.uniform(20, 70), rng.uniform(20, 90), rng.uniform(150, 235)]) * (skin.mean(2, keepdims=True) / 225.0)
     skin = skin.astype(np.float32)
-    if rng.random() < 0.25:             # 编号
+    for _ in range(rng.integers(1, 3) if rng.random() < 0.45 else 0):      # 编号、标志
         ink = np.zeros((h, w), np.uint8)
         text = ''.join(rng.choice(list('ABCDEFGHKLMNPRSTUVWXYZ0123456789-'), rng.integers(1, 5)))
-        scale = rng.uniform(1.0, 5.0)
-        cv2.putText(ink, text, (int(rng.uniform(0.05, 0.6) * w), int(rng.uniform(0.2, 0.95) * h)), int(rng.choice([0, 2, 3, 4])), scale, 255, max(2, int(scale * rng.uniform(1.5, 4.5))), cv2.LINE_AA)
+        scale = np.exp(rng.uniform(0.0, math.log(8.0)))
+        cv2.putText(ink, text, (int(rng.uniform(-0.05, 0.7) * w), int(rng.uniform(0.2, 1.05) * h)), int(rng.choice([0, 2, 3, 4])), scale, 255, max(2, int(scale * rng.uniform(1.5, 5.0))), cv2.LINE_AA)
         turn = rng.integers(0, 4)
         ink = np.rot90(ink, turn) if h == w else ink
         color = np.array([[60, 60, 62], [150, 70, 30], [40, 40, 190], [30, 30, 30]][rng.integers(0, 4)], np.float32)
         k = (ink.astype(np.float32) / 255.0)[..., None] * rng.uniform(0.6, 1.0)
         skin = skin * (1 - k) + color * k
-    for _ in range(rng.integers(0, 3) if rng.random() < 0.4 else 0):        # 接闪器、排水孔：圆圆的、边很整齐
-        c = (int(rng.uniform(0, w) * 16), int(rng.uniform(0, h) * 16))
+    for _ in range(rng.integers(1, 4) if rng.random() < 0.45 else 0):       # 接闪器、排水孔：圆圆的、边很整齐
+        row = rng.uniform(0, h)
+        c = (int(rng.uniform(np.interp(row, y, left), np.interp(row, y, right)) * 16), int(row * 16))
         r = rng.uniform(1.5, 6.0)
         shade = float(rng.uniform(60, 190))
         cv2.circle(skin, c, int(r * 16), (shade, shade, shade * rng.uniform(0.95, 1.05)), -1, cv2.LINE_AA, 4)
@@ -247,16 +249,21 @@ def paint(rng, h=384, w=384, clean=0.2):
     def share(mask):
         return mask.astype(np.float32).reshape(gh, STRIDE, gw, STRIDE).mean((1, 3))
     body = share(inside)
-    grid = np.where(body > 0.5, CLEAN, OUTSIDE).astype(np.uint8)
-    grid[(body > 0.1) & (body < 0.9)] = SKIP
+    grid = np.where(body >= 0.5, CLEAN, SKIP).astype(np.uint8)
     for kind in (OIL, EROSION, BURN):
         k = share((label == kind) & inside)
-        grid[(k > 0.12) & (k < 0.45)] = SKIP
-        grid[k >= 0.45] = kind
+        grid[(k > 0.12) & (k < 0.45) & (grid != SKIP)] = SKIP
+        grid[(k >= 0.45) & (body >= 0.5)] = kind
     k = share((line > 0) & inside)
     grid[(k > 0) & (k < 0.10) & (grid != EROSION) & (grid != BURN)] = SKIP
-    grid[(k >= 0.10) & (grid != EROSION) & (grid != BURN)] = CRACK
+    grid[(k >= 0.10) & (body >= 0.5) & (grid != EROSION) & (grid != BURN)] = CRACK
     grid[share(doubt) > 0.2] = SKIP
+    # 抹掉外面。两条边和真的差一两个像素，偶尔多一点
+    off = rng.normal(0, 4.0 if rng.random() < 0.15 else 1.2, 2)
+    bend = rng.normal(0, 1.0, 2)[:, None] * (y / h * 2.0 - 1.0)
+    one, two = left + off[0] + bend[0], np.maximum(left + off[0] + bend[0] + 1.0, right + off[1] + bend[1])
+    picture = wipe(picture, one, two)
+    grid[~inside_cells(one, two, gh, gw)] = SKIP
     if rng.random() < 0.5:
         picture, grid = picture[:, ::-1], grid[:, ::-1]
     return np.ascontiguousarray(picture), np.ascontiguousarray(grid)
@@ -265,8 +272,8 @@ def paint(rng, h=384, w=384, clean=0.2):
 def load_photos(folder):
     """
         自己的照片：文件夹里放 名字.png 和 名字_label.png
-        ---名字.png 是拉平以后的图，1 cm 一个像素；巡检程序留下来的条就是这样的
-        ---名字_label.png 是一样大的灰度图，每个像素写类别的编号，看 blade.py 的 CLASSES，255 是不算
+        ---名字.png 是拉平、把外面抹掉以后的图，1 cm 一个像素
+        ---名字_label.png 是一样大的灰度图，每个像素写类别的编号，看 blade.py 的 CLASSES，255 是不算（叶片外面也写 255）
     """
     import os
     out = []
