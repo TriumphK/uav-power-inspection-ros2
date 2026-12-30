@@ -23,15 +23,50 @@ def cloud(rng, h, w, cell):
     return np.clip(cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC), 0.0, 1.0)
 
 
-def shades(rng, h, w):
-    """叶片上的明暗：横着慢慢变，一边可能背光"""
+def shades(rng, left, right, w):
+    """叶片上的明暗：多半按翼型的弧面算，太阳照不到的那一边是暗的；剩下的随便变"""
+    h = len(left)
+    down = np.linspace(rng.uniform(0.92, 1.08), rng.uniform(0.92, 1.08), h).astype(np.float32)
+    if rng.random() < 0.7:
+        at, level = round_light(rng)
+        k = (np.arange(w, dtype=np.float32)[None, :] - left[:, None]) / np.maximum(right - left, 1.0)[:, None]
+        return np.interp(k, at, level).astype(np.float32) * down[:, None]
     knots = rng.integers(2, 6)
     level = rng.uniform(0.35, 1.05) + rng.uniform(-0.25, 0.25, knots)
     if rng.random() < 0.3:              # 翻过去的那一窄条特别暗或者特别亮
         level[0 if rng.random() < 0.5 else -1] *= rng.uniform(0.35, 1.3)
     line = np.interp(np.linspace(0, 1, w), np.linspace(0, 1, knots) ** rng.uniform(0.5, 2.0), level).astype(np.float32)
-    down = np.linspace(rng.uniform(0.92, 1.08), rng.uniform(0.92, 1.08), h).astype(np.float32)
     return cv2.GaussianBlur(np.outer(down, line), (0, 0), rng.uniform(1.0, 9.0))
+
+
+def round_light(rng):
+    """
+        翼型从任意一个方向看过去，太阳从任意一个方向照过来：(横着的位置 0 到 1, 亮度)
+        ---明暗交界的地方是顺着叶片的一条，前缘附近弯得急，这一条就很窄，看上去像沿着边的一道脏
+    """
+    t = np.linspace(0.0, 2.0 * math.pi, 240, endpoint=False)
+    x = 0.5 * (1.0 + np.cos(t))
+    thick = rng.choice([rng.uniform(0.15, 0.32), rng.uniform(0.32, 1.0)], p=[0.7, 0.3])
+    wing = thick * (1.48 * np.sqrt(x) - 0.63 * x - 1.76 * x ** 2 + 1.42 * x ** 3 - 0.5 * x ** 4)
+    round_part = np.clip((thick - 0.4) / 0.6, 0.0, 1.0)
+    y = (round_part * 0.5 * np.abs(np.sin(t)) + (1.0 - round_part) * wing) * np.where(t < math.pi, 1.0, -1.0) + rng.uniform(-0.04, 0.04) * 4.0 * x * (1.0 - x)
+    turn = rng.uniform(0.0, 2.0 * math.pi)
+    side, front = x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)
+    dx, dy = np.roll(side, -1) - np.roll(side, 1), np.roll(front, -1) - np.roll(front, 1)
+    long = np.maximum(np.hypot(dx, dy), 1e-9)
+    nx, ny = dy / long, -dx / long                  # 朝外的方向
+    if (nx * (side - side.mean()) + ny * (front - front.mean())).sum() < 0:
+        nx, ny = -nx, -ny
+    near = ny > 0.0                                 # 朝着相机的那一面
+    sun, power = rng.uniform(0.0, 2.0 * math.pi), rng.uniform(0.2, 1.0)
+    lit = np.maximum(0.0, power * (nx * math.cos(sun) + ny * math.sin(sun)))
+    level = rng.uniform(0.25, 0.75) + rng.uniform(0.2, 0.8) * lit
+    if rng.random() < 0.2:                          # 反光
+        level = level + rng.uniform(0.1, 0.4) * lit ** 12
+    order = np.argsort(side[near])
+    at, level = side[near][order], level[near][order]
+    at = (at - at[0]) / max(1e-6, at[-1] - at[0])
+    return at, level * rng.uniform(0.8, 1.05) / max(0.6, float(level.max()))
 
 
 def background(rng, h, w, tone):
@@ -101,7 +136,7 @@ def paint(rng, h=384, w=384, clean=0.4):
     # 叶片的两条边
     y = np.arange(h, dtype=np.float32)
     middle = 0.5 * w + rng.uniform(-28, 28) + rng.uniform(-0.05, 0.05) * (y - 0.5 * h)
-    wide = np.exp(rng.uniform(math.log(34), math.log(330)))
+    wide = np.exp(rng.uniform(math.log(14), math.log(330)))        # 从正前方看只看到厚度，十几厘米
     half = 0.5 * wide * (1.0 + rng.uniform(-0.15, 0.15) * (y / h - 0.5) * 2 + rng.uniform(-0.03, 0.03) * np.sin(y / h * math.pi))
     if wide < 110 and rng.random() < 0.25:      # 叶尖
         tip = rng.uniform(0.3, 0.9) * h
@@ -111,7 +146,7 @@ def paint(rng, h=384, w=384, clean=0.4):
     x = np.arange(w, dtype=np.float32)[None, :]
     cover = np.clip(np.minimum(x + 0.5 - left[:, None], right[:, None] - x + 0.5), 0, 1)      # 叶片盖住了多少
     inside = cover > 0.5
-    skin = tone * shades(rng, h, w)[..., None]
+    skin = tone * shades(rng, left, right, w)[..., None]
     skin = skin + (cloud(rng, h, w, rng.uniform(30, 120))[..., None] - 0.5) * rng.uniform(0, 22)
 
     # ---- 不是缺陷的东西 ----
@@ -144,6 +179,8 @@ def paint(rng, h=384, w=384, clean=0.4):
         cv2.putText(ink, text, (int(rng.uniform(-0.05, 0.7) * w), int(rng.uniform(0.2, 1.05) * h)), int(rng.choice([0, 2, 3, 4])), scale, 255, max(2, int(scale * rng.uniform(1.5, 5.0))), cv2.LINE_AA)
         turn = rng.integers(0, 4)
         ink = np.rot90(ink, turn) if h == w else ink
+        squeeze = rng.uniform(0.25, 1.0) if rng.random() < 0.6 else 1.0         # 斜着看就窄了
+        ink = cv2.warpAffine(np.ascontiguousarray(ink), np.float32([[squeeze, 0, rng.uniform(0, 1.0 - squeeze) * w], [0, 1, 0]]), (w, h), flags=cv2.INTER_AREA)
         color = np.array([[60, 60, 62], [150, 70, 30], [40, 40, 190], [30, 30, 30]][rng.integers(0, 4)], np.float32)
         k = (ink.astype(np.float32) / 255.0)[..., None] * rng.uniform(0.6, 1.0)
         skin = skin * (1 - k) + color * k
@@ -180,7 +217,7 @@ def paint(rng, h=384, w=384, clean=0.4):
                 cx = l + rng.uniform(-0.3, 0.7) * size[0] if side < 0.35 else r - rng.uniform(-0.3, 0.7) * size[0] if side < 0.7 else rng.uniform(l, r)
                 k = blob(rng, h, w, (cx, cy), size, rng.uniform(0.3, 1.1), rng.uniform(2.5, 9))
                 mask = k > 0
-                base = np.array([[90, 105, 120], [70, 75, 80], [110, 135, 150], [60, 85, 115], [130, 135, 140]][rng.integers(0, 5)], np.float32) * rng.uniform(0.6, 1.15)
+                base = np.array([[90, 105, 120], [70, 75, 80], [110, 135, 150], [60, 85, 115], [130, 135, 140]][rng.integers(0, 5)], np.float32) * rng.uniform(0.75, 1.2)
                 rough = 0.6 + 0.8 * cloud(rng, h, w, rng.uniform(1.6, 6))[..., None]
                 a = (np.clip(k * rng.uniform(3, 12), 0, 1) * rng.uniform(0.65, 1.0))[..., None]
                 skin = skin * (1 - a) + base * rough * light * a
@@ -215,7 +252,7 @@ def paint(rng, h=384, w=384, clean=0.4):
                 k = blob(rng, h, w, (cx, cy), (size, size * rng.uniform(0.7, 1.6)), rng.uniform(0.4, 1.2), rng.uniform(2.5, 8))
                 halo, core = np.clip(k * rng.uniform(1.2, 3), 0, 1)[..., None], np.clip((k - rng.uniform(0.15, 0.45)) * 5, 0, 1)[..., None]
                 skin = skin * (1 - halo * rng.uniform(0.5, 0.9)) + np.array([35, 55, 80], np.float32) * rng.uniform(0.4, 1.2) * light * halo * 0.7
-                skin = skin * (1 - core) + rng.uniform(8, 48) * core
+                skin = skin * (1 - core) + rng.uniform(8, 48) * max(0.45, light) * core        # 烧黑的，背光时更黑
                 if rng.random() < 0.4:  # 往外的放电纹
                     for _ in range(rng.integers(2, 7)):
                         p = crack_line(rng, (cx, cy), rng.uniform(0, 2 * math.pi), size * rng.uniform(0.8, 2.0), 0.3)

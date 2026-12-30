@@ -111,6 +111,7 @@ def main():
     parser.add_argument('--size', type=int, nargs=2, default=(320, 384), help='一张多高多宽，像素')
     parser.add_argument('--workers', type=int, default=4)
     parser.add_argument('--seed', type=int, default=1)
+    parser.add_argument('--weight', type=float, nargs=len(CLASSES), default=[1.0, 1.5, 2.5, 1.5, 1.0], help='每一类看重多少：大了漏得少，小了误报少')
     args = parser.parse_args()
     torch.manual_seed(args.seed)
     data = Painted(args.seed, tuple(args.size), load_photos(args.photos) if args.photos else ())
@@ -119,7 +120,7 @@ def main():
     print(f'{sum(p.numel() for p in net.parameters())} 个参数')
     optimizer = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=1e-3)
     schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 6e-3, total_steps=args.steps)
-    weight = torch.tensor([1.0, 2.0, 3.0, 2.0, 1.5])        # 缺陷只占很少几格，看重一点
+    weight = torch.tensor(args.weight)          # 缺陷只占很少几格，看重一点
     average = {k: v.clone() for k, v in net.state_dict().items()}
     start = time.time()
     for step in range(args.steps):
