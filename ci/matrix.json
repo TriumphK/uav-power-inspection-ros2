@@ -1,4 +1,9 @@
-[{"name":"光伏 1 架","run":"scan","env":"KIND=solar UAVS=1 IMGS=2"},
- {"name":"光伏 5 架，风 5 m/s","run":"scan","env":"KIND=solar UAVS=5 IMGS=2 SIMARGS='wind:=5.0 wind_yaw:=0.8'"},
- {"name":"光伏 3 架，PX4","run":"scan","env":"PX4=1 KIND=solar UAVS=3 IMGS=2 SIMARGS='flight:=px4'"},
- {"name":"截图 光伏","run":"shot","env":"WHAT=solar"}]
+[{"name": "巡线 3 架", "run": "line", "env": "UAVS=3 IMGS=0"},
+ {"name": "巡线 5 架，风", "run": "line", "env": "UAVS=5 SIMARGS='wind:=5.0' IMGS=0"},
+ {"name": "小室 1 架", "run": "room", "env": "UAVS=1 IMGS=0"},
+ {"name": "小室 3 架", "run": "room", "env": "UAVS=3 IMGS=0"},
+ {"name": "飞行 3 架", "run": "fly", "env": "UAVS=3 ITEMS='form move split single pad home'"},
+ {"name": "降落", "run": "fly", "env": "UAVS=1 ITEMS='platform home' TRIALARGS='--speeds 0.5 1.0 1.5' SIMARGS='wind:=5.0'"},
+ {"name": "PX4 飞行", "run": "px4", "env": "PX4=1 UAVS=3 ITEMS='form move split single home' PX4LINES=1"},
+ {"name": "单元测试", "run": "test", "env": "A=1"},
+ {"name": "截图 光伏", "run": "shot", "env": "WHAT=solar"}]

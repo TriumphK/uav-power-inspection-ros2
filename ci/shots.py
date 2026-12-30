@@ -56,12 +56,16 @@ if what == 'land':
     for k in range(int(sys.argv[2]) if len(sys.argv) > 2 else 6): r = R[0]; look((r.x - 2.2, r.y - 2.4, 1.7), (r.x, r.y, 1.1)); grab(f'platform_{k}', .5)
 if what == 'solar':
     look((0, -58, 26), (46, -6, 0)); grab('solar_world', 8)
-    until(lambda: F[0].pattern == 'column' and F[0].phase == 4 and G[1].x > 36 and G[1].y < 0); look((G[1].x - 13, G[1].y - 15, 15.5), (G[1].x + 5, G[1].y + 6, 5)); grab('solar_mission_a', .2); grab('solar_mission_b', .2)
-    until(lambda: any(S[u].mode == UavState.TASK and still(u) for u in S)); time.sleep(2); u = next(u for u in S if S[u].mode == UavState.TASK); p = G[u]; look((p.x - 3.2, p.y - 2.6, p.z + 1.6), (p.x + .6, p.y + 2.2, p.z - 1.6)); grab('solar_close_a', .8); grab('solar_close_b', 1.5)
+    look((34, -46.5, 14.5), (47, -20, 4)); until(lambda: F[0].pattern == 'column' and F[0].phase == 4 and 41 < G[1].x < 46 and G[1].y < 0); grab('solar_mission_a', 0)
+    look((58, -46.5, 14.5), (71, -20, 4)); until(lambda: 65 < G[1].x < 70 and G[1].y < 0); grab('solar_mission_b', 0)
+    for k in 'ab':
+        until(lambda: any(S[u].mode == UavState.TASK and still(u) and S[u].position.z < 7 for u in S)); u = next(u for u in S if S[u].mode == UavState.TASK and still(u) and S[u].position.z < 7); p = G[u]; look((p.x - 3.4, p.y - 2.2, p.z + 1.3), (p.x + 1.2, p.y + 2.6, p.z - 1.7)); grab('solar_close_' + k, 3.5); time.sleep(8)
 if what == 'turbine':
-    look((-12, -62, 24), (72, 0, 58)); grab('turbine_world', 8)
-    for k, r in enumerate((14.0, 30.0)):
-        until(lambda: sum(S[u].mode == UavState.TASK and .8 < math.sqrt(sum(v * v for v in (S[u].velocity.x, S[u].velocity.y, S[u].velocity.z))) for u in S) >= 3); time.sleep(6 + 6 * k); look((24, -34, 84), (74, 2, 62)); grab(f'turbine_mission_{k}a', .2)
-        u = max(G, key=lambda u: G[u].z); p, y = G[u], S[u].yaw; look((p.x - 2.6 * math.cos(y - .5), p.y - 2.6 * math.sin(y - .5), p.z + .9), (p.x + 6 * math.cos(y), p.y + 6 * math.sin(y), p.z - .8)); grab(f'turbine_near_{k}', .3); time.sleep(20)
+    look((-12, -62, 24), (72, 0, 58)); grab('turbine_world', 8); near_ = {}
+    fast = lambda u: S[u].mode == UavState.TASK and math.sqrt(S[u].velocity.x ** 2 + S[u].velocity.y ** 2 + S[u].velocity.z ** 2) > 1.4 and math.dist(at(u), (71, 0, 65)) < 45
+    look((16, -30, 86), (74, 3, 62)); until(lambda: sum(fast(u) for u in S) >= 3, 1500); time.sleep(5); grab('turbine_mission_0a', 0)
+    for k in range(3):
+        u = max(G, key=lambda u: G[u].z); follow(f'uav{u}', -2.2, .9, .8); grab(f'turbine_near_{k}a', 3); grab(f'turbine_near_{k}b', 2)
+        look((16, -30, 86), (74, 3, 62)); time.sleep(12); until(lambda: sum(fast(u) for u in S) >= 3); time.sleep(4); grab(f'turbine_mission_{k + 1}a', 0)
 if what == 'rviz': time.sleep(25); grab('rviz_vee', 0, False); subprocess.run(['ros2', 'run', 'uav_fleet', 'uavctl.py', 'pattern', 'cross']); time.sleep(12); grab('rviz_cross', 0, False)
 os._exit(0)
