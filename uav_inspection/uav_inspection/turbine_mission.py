@@ -145,7 +145,7 @@ class TurbineMission(Mission):
         leg.missed[:] = holes(seen, *self.site.reach())
         if response and len(response.offset) == 3:
             self.offsets.setdefault(name, []).append(tuple(response.offset))
-        self.say(f'uav{uav} 从 {leg.view:.0f} 度看完叶片 {name} 的 {low:.1f} 到 {high:.1f} m')
+        self.say(f'uav{uav} 从 {leg.view:.0f} 度看完叶片 {name} 的 {low:.1f} 到 {min(high, self.site.radius):.1f} m')
         for r in response.results if response else ():
             self.add(r, at_once)
 
