@@ -87,11 +87,12 @@ def load_site(path):
     from uav_sites.line import LineSite
     from uav_sites.solar import SolarSite
     from uav_sites.station import StationSite
+    from uav_sites.storage import StorageSite
     from uav_sites.turbine import TurbineSite
     from uav_sites.yard import YardSite
     with open(path, encoding='utf-8') as f:
         data = yaml.safe_load(f)
-    kinds = {k.kind: k for k in (LineSite, StationSite, SolarSite, TurbineSite, FeederSite, YardSite)}
+    kinds = {k.kind: k for k in (LineSite, StationSite, SolarSite, TurbineSite, FeederSite, YardSite, StorageSite)}
     if data.get('type') not in kinds:
         raise ValueError(f'{path} 里的 type 要写 {"、".join(kinds)} 里的一个')
     return kinds[data['type']](data)

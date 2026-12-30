@@ -1,0 +1,302 @@
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from uav_sites.site import WorldMap, read_pads
+
+"""
+    预制舱式的储能站：两排电池舱，中间是变流升压一体舱
+    ---每个舱外面分成几块来测温：两条长边、舱顶、西头、东头的液冷机组；一体舱分成变流器柜、变压器、高压柜
+    ---只看得到舱体外面。舱体有保温，外面不热不等于里面没事，代替不了舱里的电池管理系统
+    ---发现冒烟、舱体很热以后：警戒范围多大、从哪里退出去、在哪里盯着，也在这里算
+"""
+
+SIDES = {'south': (0.0, -1.0, '南面'), 'north': (0.0, 1.0, '北面'), 'east': (1.0, 0.0, '东头'), 'west': (-1.0, 0.0, '西头')}
+
+
+@dataclass
+class Unit:
+    id: str             # A1 到 B6 是电池舱，P1 到 P3 是一体舱
+    kind: str           # cabin 电池舱，skid 变流升压一体舱
+    title: str
+    x: float
+    y: float
+    parts: list = field(default_factory=list)
+    doors: list = field(default_factory=list)
+
+
+@dataclass
+class Part:
+    """测温的一块地方"""
+    id: str             # A1-south、A1-roof、A1-cooling、P1-inverter
+    unit: str
+    kind: str           # skin 舱体，cooling 液冷机组，inverter、transformer、switchgear 是一体舱的几部分
+    side: str           # skin 分朝哪边，和别的舱同一面比
+    title: str
+    faces: list         # 几个面，每个是四个角 (4, 3)，从外面看逆时针
+
+
+@dataclass
+class Door:
+    id: str             # A1-south-2：南面从西往东第 2 扇
+    unit: str
+    side: str
+    title: str
+    center: list        # 门中间，在舱体外表面上
+    yaw: float          # 门朝哪边
+    width: float
+    height: float
+
+
+@dataclass
+class Stop:
+    """停下来看一次：站在哪里、朝哪里、云台往下多少、看哪个舱"""
+    position: list
+    yaw: float
+    pitch: float
+    unit: str
+    target: list
+
+
+def wall(center, out, half, z0, z1):
+    """竖着的一个面，从外面看逆时针。center 是 (x, y)，out 是朝外的方向"""
+    along = (-out[1], out[0])
+    a, b = [(center[0] + s * half * along[0], center[1] + s * half * along[1]) for s in (-1.0, 1.0)]
+    return np.array([[*a, z0], [*b, z0], [*b, z1], [*a, z1]])
+
+
+def lid(center, half, z):
+    x, y, (a, b) = *center, half
+    return np.array([[x - a, y - b, z], [x + a, y - b, z], [x + a, y + b, z], [x - a, y + b, z]])
+
+
+class StorageSite:
+    kind = 'storage'
+    indoor = False
+    camera = {'gimbal': True, 'front_fov': 0.873}
+
+    def __init__(self, data):
+        self.data = data
+        self.name = data['name']
+        self.pads = read_pads(data)
+        self.patrol = {k: float(v) for k, v in data['patrol'].items()}
+        self.danger = data['danger']
+        self.size = [float(v) for v in data['cabin']['size']]
+        self.base = float(data['cabin']['base'])
+        self.units, self.parts, self.doors = {}, {}, {}
+        for row in data['rows']:
+            for k in range(int(row['count'])):
+                self.add_cabin(f'{row["name"]}{k + 1}', float(row['first']) + k * float(row['pitch']), float(row['y']))
+        for k, x in enumerate(data['skids']['x']):
+            self.add_skid(f'P{k + 1}', float(x), float(data['skids']['y']))
+
+    def add_cabin(self, name, x, y):
+        (long, wide, tall), z0 = self.size, self.base
+        u = self.units[name] = Unit(name, 'cabin', f'{name} 电池舱', x, y)
+        half = {'south': 0.5 * long, 'north': 0.5 * long, 'west': 0.5 * wide}
+        for side, h in half.items():
+            ox, oy, title = SIDES[side]
+            at = (x + ox * 0.5 * long, y + oy * 0.5 * wide)
+            self.part(u, Part(f'{name}-{side}', name, 'skin', side, f'{u.title}{title}', [wall(at, (ox, oy), h, z0, z0 + tall)]))
+        self.part(u, Part(f'{name}-roof', name, 'skin', 'roof', f'{u.title}舱顶', [lid((x, y), (0.5 * long, 0.5 * wide), z0 + tall)]))
+        c = self.data['cabin']['cooling']
+        deep, low = float(c['deep']), z0 + float(c['bottom'])
+        self.part(u, Part(f'{name}-cooling', name, 'cooling', 'east', f'{u.title}液冷机组', [wall((x + 0.5 * long + deep, y), (1.0, 0.0), 0.5 * float(c['width']), low, low + float(c['height']))]))
+        d = self.data['cabin']['doors']
+        n, w, h = int(d['count']), float(d['width']), float(d['height'])
+        gap = (long - n * w) / (n + 1)
+        for side in ('south', 'north'):
+            _, oy, title = SIDES[side]
+            for k in range(n):
+                at = [x - 0.5 * long + gap + 0.5 * w + k * (w + gap), y + oy * 0.5 * wide, z0 + float(d['bottom']) + 0.5 * h]
+                door = Door(f'{name}-{side}-{k + 1}', name, side, f'{u.title}{title}从西往东第 {k + 1} 扇门', at, math.atan2(oy, 0.0), w, h)
+                self.doors[door.id] = door
+                u.doors.append(door.id)
+
+    def add_skid(self, name, x, y):
+        s, z0 = self.data['skids'], float(self.data['skids']['base'])
+        u = self.units[name] = Unit(name, 'skid', f'{name} 一体舱', x, y)
+        for kind, p in s['parts'].items():
+            (cx, cy, cz), (a, b, c) = [float(v) for v in p['center']], [float(v) for v in p['size']]
+            lo, hi = z0 + cz - 0.5 * c, z0 + cz + 0.5 * c
+            faces = [wall((x + cx, y + cy + s * 0.5 * b), (0.0, s), 0.5 * a, lo, hi) for s in (-1.0, 1.0)] + [lid((x + cx, y + cy), (0.5 * a, 0.5 * b), hi)]
+            self.part(u, Part(f'{name}-{kind}', name, kind, '', f'{u.title}{p["title"]}', faces))
+
+    def part(self, unit, part):
+        unit.parts.append(part.id)
+        self.parts[part.id] = part
+
+    # ---------- 形状 ----------
+    def solids(self, name):
+        """这个舱由哪几个长方体拼成：[(中心, 长宽高)]，对准画面、算挡没挡住用"""
+        u = self.units[name]
+        if u.kind == 'skid':
+            z0 = float(self.data['skids']['base'])
+            return [([u.x + float(p['center'][0]), u.y + float(p['center'][1]), z0 + float(p['center'][2])], [float(v) for v in p['size']]) for p in self.data['skids']['parts'].values()]
+        long, wide, tall = self.size
+        return [([u.x, u.y, self.base + 0.5 * tall], [long, wide, tall])]
+
+    def middle(self, name):
+        u = self.units[name]
+        return [u.x, u.y, 0.5 * (self.size[2] if u.kind == 'cabin' else float(self.data['skids']['size'][2])) + self.base]
+
+    @staticmethod
+    def normal(face):
+        n = np.cross(face[1] - face[0], face[2] - face[1])
+        return n / np.linalg.norm(n)
+
+    def facing(self, part, eye, least=0.17):
+        """这块地方有哪几个面朝着 eye，太斜的不算"""
+        out = []
+        for f in self.parts[part].faces:
+            d = np.asarray(eye, float) - f.mean(0)
+            if float(self.normal(f) @ d) > least * float(np.linalg.norm(d)):
+                out.append(f)
+        return out
+
+    def seen_from(self, unit, eye):
+        """从 eye 看得到这个舱的哪几块：([测温的地方], [门])"""
+        u = self.units[unit]
+        eye = np.asarray(eye, float)
+        doors = [d for d in u.doors if (eye[1] - self.doors[d].center[1]) * math.sin(self.doors[d].yaw) > 0.17 * math.dist(eye, self.doors[d].center)]
+        return [p for p in u.parts if self.facing(p, eye)], doors
+
+    def warm_spot(self, part):
+        """测温看哪里：(几个点, 往外多远 m)"""
+        return [list(p) for f in self.parts[part].faces for p in f], 0.0
+
+    def like(self, part):
+        """别的舱上同样的地方，互相比温度"""
+        p = self.parts[part]
+        return [q.id for q in self.parts.values() if q.kind == p.kind and q.side == p.side and q.id != part]
+
+    def titles(self):
+        return {k: v.title for group in (self.units, self.parts, self.doors) for k, v in group.items()}
+
+    # ---------- 怎么飞 ----------
+    @staticmethod
+    def aim(eye, target):
+        """站在 eye 看 target：朝哪边，云台往下多少"""
+        d = [target[k] - eye[k] for k in range(3)]
+        return math.atan2(d[1], d[0]), math.atan2(-d[2], math.hypot(d[0], d[1]))
+
+    def stops(self, unit):
+        """斜对着两个角各看一眼"""
+        c, out = self.middle(unit), []
+        for s in (1.0, -1.0):
+            eye = [c[0] + s * self.patrol['aside'], c[1] - s * self.patrol['back'], self.patrol['height']]
+            out.append(Stop(eye, *self.aim(eye, c), unit, c))
+        return out
+
+    def seconds(self, unit):
+        """看完一个舱大约多久"""
+        a, b = self.stops(unit)
+        return 14.0 + math.dist(a.position, b.position) / self.patrol['speed']
+
+    def fleet_params(self):
+        return {'pattern': 'line', 'spacing': 4.0, 'height': self.patrol['height'], 'shift_speed': 3.0}
+
+    # ---------- 出了险情以后 ----------
+    def distance(self, unit, p):
+        """离这个舱的中心多远，平面上"""
+        u = self.units[unit]
+        return math.hypot(p[0] - u.x, p[1] - u.y)
+
+    def near(self, unit, reach):
+        """这么远以内的舱，自己也算"""
+        u = self.units[unit]
+        return [k for k, v in self.units.items() if math.hypot(v.x - u.x, v.y - u.y) <= reach]
+
+    def way_out(self, unit, p, toward, reach):
+        """
+            在 p 的一架怎么退到 reach 以外：一条直线退出去，不往舱跟前凑，不往下风侧退
+            ---toward 是风往哪边吹 rad，不知道就写 None
+        """
+        u, r0 = self.units[unit], self.distance(unit, p)
+        if r0 >= reach:
+            return [float(v) for v in p]
+        best = None
+        for k in range(72):
+            a = 2.0 * math.pi * k / 72
+            q = [u.x + reach * math.cos(a), u.y + reach * math.sin(a)]
+            d = [q[0] - p[0], q[1] - p[1]]
+            long = math.hypot(*d)
+            t = max(0.0, min(1.0, ((u.x - p[0]) * d[0] + (u.y - p[1]) * d[1]) / long ** 2))
+            nearest = math.hypot(p[0] + t * d[0] - u.x, p[1] + t * d[1] - u.y)
+            cost = long + 6.0 * max(0.0, r0 - nearest)
+            if toward is not None:
+                cost += 40.0 * max(0.0, math.cos(a - toward) - 0.5)     # 正下风侧左右 60 度以内
+            x0, y0, _, x1, y1, _ = [float(v) for v in self.data['fence']]
+            if not (x0 + 2.0 < q[0] < x1 - 2.0 and y0 + 2.0 < q[1] < y1 - 2.0):
+                cost += 60.0
+            if best is None or cost < best[0]:
+                best = (cost, q)
+        return [*best[1], float(p[2])]
+
+    def watch_point(self, unit, toward, world):
+        """在哪里盯着：上风侧，别的舱挡住的少。toward 是风往哪边吹 rad，不知道就写 None"""
+        far, height = float(self.danger['watch']['distance']), float(self.danger['watch']['height'])
+        c, best = self.middle(unit), None
+        for k in range(36):
+            a = 2.0 * math.pi * k / 36
+            eye = [c[0] + far * math.cos(a), c[1] + far * math.sin(a), height]
+            if world.margin(eye) < 0.5:
+                continue
+            up = 1.0 if toward is None else -math.cos(a - toward)       # 正上风是 1，正下风是 -1
+            if up < 0.3:
+                continue
+            score = up + 1.5 * self.visible(unit, eye)
+            if best is None or score > best[0]:
+                best = (score, eye)
+        if best is None:
+            return None
+        return Stop(best[1], *self.aim(best[1], c), unit, c)
+
+    def visible(self, unit, eye):
+        """从 eye 看这个舱，朝着这边的几个面有多大一部分没有被别的舱挡住"""
+        eye, open_, total = np.asarray(eye, float), 0, 0
+        others = [s for k in self.units if k != unit for s in self.solids(k)]
+        for part in self.units[unit].parts:
+            for f in self.facing(part, eye, 0.05):
+                for a in (0.1, 0.5, 0.9):
+                    for b in (0.15, 0.5, 0.85):
+                        p = f[0] + a * (f[1] - f[0]) + b * (f[3] - f[0])
+                        total += 1
+                        open_ += not any(crosses(eye, p, *s) for s in others)
+        return open_ / max(1, total)
+
+    def with_danger(self, unit, world):
+        """加上警戒范围的障碍物地图：一根很高的柱子，谁也不能进去，也不能从上面过"""
+        u, away = self.units[unit], float(self.danger['away'])
+        world.weave = True              # 绕着走，不从上面翻
+        world.capsule([u.x, u.y, -20.0], [u.x, u.y, float(self.data['fence'][5]) + 20.0], away - 1.0, 0.5, f'警戒范围 {unit}')
+        return world
+
+    # ---------- 障碍物 ----------
+    def map(self):
+        m = WorldMap(indoor=False, fence=self.data['fence'])
+        cabin, other = float(self.data['keep']['cabin']), float(self.data['keep']['other'])
+        for u in self.units.values():
+            size = self.size if u.kind == 'cabin' else [float(v) for v in self.data['skids']['size']]
+            m.box([u.x, u.y, 0.5 * (size[2] + self.base)], [0.5 * size[0] + 0.2, 0.5 * size[1] + 0.1, 0.5 * (size[2] + self.base)], 0.0, cabin, u.id)
+        for b in self.data.get('boxes', []):
+            size = [float(v) for v in b['size']]
+            m.box([*[float(v) for v in b['position']], 0.5 * size[2]], [0.5 * v for v in size], 0.0, other, b['name'])
+        for k in self.data.get('masts', []):
+            m.capsule([float(k[0]), float(k[1]), 0.0], [float(k[0]), float(k[1]), float(k[2])], 0.25, other, '避雷针')
+        return m
+
+
+def crosses(a, b, center, size):
+    """a 到 b 的线段穿不穿过这个长方体"""
+    lo, hi = np.asarray(center, float) - 0.5 * np.asarray(size, float), np.asarray(center, float) + 0.5 * np.asarray(size, float)
+    d, t0, t1 = b - a, 0.0, 1.0
+    for k in range(3):
+        if abs(d[k]) < 1e-9:
+            if not lo[k] < a[k] < hi[k]:
+                return False
+            continue
+        p, q = sorted(((lo[k] - a[k]) / d[k], (hi[k] - a[k]) / d[k]))
+        t0, t1 = max(t0, p), min(t1, q)
+    return t0 < t1 - 1e-6

@@ -1,6 +1,6 @@
 # gimlog.py 架数：云台对着的角度和要求的差多少（算上机身的俯仰），每架一行，退出时打印
 import math, os, signal, sys, threading, time
-import numpy as np, rclpy
+import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from nav_msgs.msg import Odometry

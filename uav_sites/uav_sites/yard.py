@@ -125,7 +125,7 @@ class YardSite:
                 continue
             if d.kind == 'transformer':
                 x = d.x + (k - 1) * float(self.data['transformer']['bushing'])
-                center, reach, kind = [x, d.y - 0.5 * self.tank[1] + 0.55, self.heights['bushing']], 0.42, 'bushing'
+                center, reach, kind = [x, d.y - 0.5 * self.tank[1] + 0.55, self.heights['bushing']], 0.36, 'bushing'
             else:
                 center, reach, kind = [x, d.y, self.heights[d.kind]], 0.42, 'joint'
             j = f'{d.id}-{phase}'
@@ -197,7 +197,7 @@ class YardSite:
             meters = [m for m in self.meters.values() if m.device == name]
             if d.kind == 'transformer':
                 # 套管在前面，从前面看。要飞低一点、平一点看过去：套管头后面是空的才行，热热的油箱盖、油枕挡在后面会当成套管头发热
-                eye = [d.x, joints[1].center[1] - back - 0.6, self.heights['bushing'] + 2.7]
+                eye = [d.x, joints[1].center[1] - back - 0.6, self.heights['bushing'] + 1.8]
                 yaw, pitch = self.aim(eye, joints[1].center)
                 out.append(Stop(eye, yaw, pitch, [j.id for j in joints], ['temperature'], joints[1].center))
                 for m in meters:            # 表在侧面，绕到侧面看
@@ -213,10 +213,13 @@ class YardSite:
         return out
 
     def elsewhere(self, stop, step=None):
-        """换个地方再看一次：站到另一边去；step 是往 x 方向挪多少 m"""
+        """换个地方再看一次：站到另一边去；step 是往旁边挪多少 m"""
         x, y, z = stop.position
-        off = x - stop.target[0]
-        eye = [x + (step if step is not None else -2.0 * off if abs(off) > 0.3 else 1.6), y, z]
+        if abs(y - stop.target[1]) < abs(x - stop.target[0]):       # 从侧面看的（主变的表），前后挪
+            eye = [x, y + (step or 0.8), z]
+        else:
+            off = x - stop.target[0]
+            eye = [x + (step if step is not None else -2.0 * off if abs(off) > 0.3 else 1.6), y, z]
         return Stop(eye, *self.aim(eye, stop.target), stop.items, stop.tasks, stop.target, stop.zoom)
 
     def seconds(self, bay_name):

@@ -453,10 +453,11 @@ def make_world(site, scene_file, out, meshes, drones=(), **options):
     """生成场景，返回 (场景文件, 视角)"""
     from uav_simu.feeder_world import FeederWorld
     from uav_simu.solar_world import SolarWorld
+    from uav_simu.storage_world import StorageWorld
     from uav_simu.turbine_world import TurbineWorld
     from uav_simu.yard_world import YardWorld
     with open(scene_file, encoding='utf-8') as f:
         scene = yaml.safe_load(f)
-    makers = {'line': LineWorld, 'station': StationWorld, 'solar': SolarWorld, 'turbine': TurbineWorld, 'feeder': FeederWorld, 'yard': YardWorld}
+    makers = {'line': LineWorld, 'station': StationWorld, 'solar': SolarWorld, 'turbine': TurbineWorld, 'feeder': FeederWorld, 'yard': YardWorld, 'storage': StorageWorld}
     maker = makers[site.kind](site, scene, out, meshes, **options)
     return maker.save(drones), maker.camera_pose
