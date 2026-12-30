@@ -54,5 +54,14 @@ if what == 'room':
 if what == 'land':
     until(lambda: S[1].mode == UavState.LANDING and near(at(1)[:2], (R[0].x, R[0].y), 3.0))
     for k in range(int(sys.argv[2]) if len(sys.argv) > 2 else 6): r = R[0]; look((r.x - 2.2, r.y - 2.4, 1.7), (r.x, r.y, 1.1)); grab(f'platform_{k}', .5)
+if what == 'solar':
+    look((0, -58, 26), (46, -6, 0)); grab('solar_world', 8)
+    until(lambda: F[0].pattern == 'column' and F[0].phase == 4 and G[1].x > 36 and G[1].y < 0); look((G[1].x - 13, G[1].y - 15, 15.5), (G[1].x + 5, G[1].y + 6, 5)); grab('solar_mission_a', .2); grab('solar_mission_b', .2)
+    until(lambda: any(S[u].mode == UavState.TASK and still(u) for u in S)); time.sleep(2); u = next(u for u in S if S[u].mode == UavState.TASK); p = G[u]; look((p.x - 3.2, p.y - 2.6, p.z + 1.6), (p.x + .6, p.y + 2.2, p.z - 1.6)); grab('solar_close_a', .8); grab('solar_close_b', 1.5)
+if what == 'turbine':
+    look((-12, -62, 24), (72, 0, 58)); grab('turbine_world', 8)
+    for k, r in enumerate((14.0, 30.0)):
+        until(lambda: sum(S[u].mode == UavState.TASK and .8 < math.sqrt(sum(v * v for v in (S[u].velocity.x, S[u].velocity.y, S[u].velocity.z))) for u in S) >= 3); time.sleep(6 + 6 * k); look((24, -34, 84), (74, 2, 62)); grab(f'turbine_mission_{k}a', .2)
+        u = max(G, key=lambda u: G[u].z); p, y = G[u], S[u].yaw; look((p.x - 2.6 * math.cos(y - .5), p.y - 2.6 * math.sin(y - .5), p.z + .9), (p.x + 6 * math.cos(y), p.y + 6 * math.sin(y), p.z - .8)); grab(f'turbine_near_{k}', .3); time.sleep(20)
 if what == 'rviz': time.sleep(25); grab('rviz_vee', 0, False); subprocess.run(['ros2', 'run', 'uav_fleet', 'uavctl.py', 'pattern', 'cross']); time.sleep(12); grab('rviz_cross', 0, False)
 os._exit(0)
