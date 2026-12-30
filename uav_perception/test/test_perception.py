@@ -380,8 +380,8 @@ def blade_frames(s, rotor, name, view, picture, first, distance, places, rng):
     return out
 
 
-def blade_picture(s, rotor, name, view, first, last, rng):
-    """一条叶片：天空前面一片灰白的叶片，有编号、警示带，还没有缺陷"""
+def blade_picture(s, rotor, name, view, first, last, rng, plain=False):
+    """一条叶片：天空前面一片灰白的叶片，还没有缺陷。plain 是编号、警示带也不要"""
     h = int((last - first) * 100)
     picture = np.full((h, 384, 3), (225, 170, 125), np.uint8)
     _, sign = chord_way(rotor, name, view)
@@ -391,10 +391,11 @@ def blade_picture(s, rotor, name, view, first, last, rng):
     x = np.arange(384)[None, :]
     inside = (x > left[:, None]) & (x < right[:, None])
     skin = np.linspace(150, 205, 384)[None, :, None] * np.array([1.0, 1.01, 1.01]) + rng.normal(0.0, 1.5, (h, 384, 1))
-    skin[60:200] = skin[60:200] * np.array([0.25, 0.25, 0.95])
-    skin = np.clip(skin, 0, 255).astype(np.uint8)
-    skin = skin.copy()
-    cv2.putText(skin, 'A7', (150, 330), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (70, 66, 62), 8, cv2.LINE_AA)
+    if not plain:
+        skin[60:200] = skin[60:200] * np.array([0.25, 0.25, 0.95])
+    skin = np.clip(skin, 0, 255).astype(np.uint8).copy()
+    if not plain:
+        cv2.putText(skin, 'A7', (62, 350), cv2.FONT_HERSHEY_SIMPLEX, 4.5, (70, 66, 62), 13, cv2.LINE_AA)
     picture[inside] = skin[inside]
     return picture
 
@@ -411,10 +412,12 @@ def test_blade_scan():
         if dirty:
             line = np.array([[165, 700], [180, 706], [195, 699], [212, 704]], np.int32)         # 横着的裂纹，21.0 m，47 cm
             cv2.polylines(picture, [line], False, (45, 45, 48), 3, cv2.LINE_AA)
-            patch = np.zeros(picture.shape[:2], np.uint8)
-            cv2.ellipse(patch, (195, 1050), (11, 17), 10, 0, 360, 255, -1)                       # 腐蚀，24.5 m，22 x 34 cm
-            speck = rng.uniform(0.6, 1.3, (*picture.shape[:2], 1)) * np.array([70, 85, 100])
-            picture[patch > 0] = np.clip(speck, 0, 255).astype(np.uint8)[patch > 0]
+            v, u = np.mgrid[0:len(picture), 0:384]
+            rough = cv2.GaussianBlur(rng.normal(0.0, 1.0, v.shape), (0, 0), 3.0)
+            patch = np.hypot((u - 195) / 11.0, (v - 1050) / 17.0) + 2.5 * rough < 1.0             # 腐蚀，24.5 m，大约 22 x 34 cm，边是毛的
+            worn = float(patch.sum())           # 一个像素正好 1 cm2
+            speck = rng.uniform(0.6, 1.3, (*v.shape, 1)) * np.array([70, 85, 100])
+            picture[patch] = np.clip(speck, 0, 255).astype(np.uint8)[patch]
         for f in blade_frames(s, rotor, 'B', 45.0, picture, 14.0, 9.0, np.arange(16.0, 26.1, 0.8), rng):
             assert scan.add(f) > 2.0
         found, seen = inspector.finish_scan(scan)
@@ -429,7 +432,7 @@ def test_blade_scan():
             assert math.dist(by[name].position, rotor.at('B', r) + x * chord_way(rotor, 'B', 45.0)[0]) < 0.12
         crack, patch = [blade.unpack(message(by[k]), inspector.rules('blade')) for k in ('crack', 'erosion')]
         assert crack['r'] == pytest.approx(21.0, abs=0.25) and crack['length'] == pytest.approx(0.47, abs=0.14) and crack['across']
-        assert patch['r'] == pytest.approx(24.5, abs=0.25) and 300.0 < patch['area'] < 1300.0
+        assert patch['r'] == pytest.approx(24.5, abs=0.25) and patch['area'] == pytest.approx(worn, rel=0.3)
 
 
 def test_blade_offset():
@@ -457,6 +460,41 @@ def test_blade_offset():
             want = 0.0 if known else float((real.at('B', r) - guess.at('B', r)) @ right)
             assert middle + slope * (r - 0.5 * s.radius) == pytest.approx(want, abs=0.08)      # 相机的位置、朝向本来就有几厘米的误差
     assert blade.BladeScan(s, guess, 'B', clean, rules).offset() is None
+
+
+def test_blade_tip():
+    """沿着叶片偏了一点，只有看到叶尖才知道：从叶尖往里飞、从叶根往外飞都要量得出来，前面看过的也跟着挪"""
+    s = thin_blade()
+    rotor = s.rotor(3.2, 1.1)
+    rng = np.random.default_rng(6)
+    rules = Inspector(s, SHARE).rules('blade')
+
+    def crack_at(strip):
+        """假的网络：黑的就是裂纹"""
+        dark = cv2.resize(255 - strip.max(2), (strip.shape[1] // 4, strip.shape[0] // 4), interpolation=cv2.INTER_AREA) > 150
+        return np.stack([1.0 - dark, 0.0 * dark, 1.0 * dark, 0.0 * dark, 0.0 * dark]).astype(np.float32)
+    picture = np.vstack([blade_picture(s, rotor, 'B', 45.0, 24.0, s.radius, rng, plain=True), np.full((250, 384, 3), (225, 170, 125), np.uint8)])
+    picture[1050:1056, 170:200] = 30                                # 裂纹，34.5 m
+    places = np.arange(26.0, 38.7, 0.5)
+    for order in (places, places[::-1]):
+        frames = blade_frames(s, rotor, 'B', 45.0, picture, 24.0, 9.0, order, rng)
+        scan = blade.BladeScan(s, rotor, 'B', crack_at, rules)
+        for f in frames:
+            f.camera.t = f.camera.t + 0.5 * rotor.axes('B')[0]      # 以为自己在外面 0.5 m
+            scan.add(f)
+        assert scan.tips > 2 and (scan.base - scan.o) @ scan.b == pytest.approx(0.5, abs=0.1)
+        found = [f for f in scan.finish() if f['kind'] == 'crack']
+        assert len(found) == 1 and found[0]['r'] == pytest.approx(34.5, abs=0.15), found
+
+    # 后面是塔筒，只到 38 m：看到的是塔筒的边，不是叶尖，不能挪
+    sky = (picture == (225, 170, 125)).all(2)
+    sky[1400:] = False
+    picture[sky] = 170
+    picture[1400:] = (225, 170, 125)
+    scan = blade.BladeScan(s, s.rotor(3.2, 1.1, {'B': (0.0, 0.0, 0.0, 0.0)}), 'B', crack_at, rules)
+    for f in blade_frames(s, rotor, 'B', 45.0, picture, 24.0, 9.0, places, rng):
+        scan.add(f)
+    assert scan.looks and scan.tips == 0
 
 
 def test_known_marks():

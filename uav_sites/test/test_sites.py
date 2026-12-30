@@ -142,7 +142,7 @@ def test_turbine_legs(yaw, azimuth):
             for k in range(11):
                 p = rotor.at(b, leg.start + (leg.end - leg.start) * k / 10.0, leg.view, leg.distance)
                 assert m.margin(p) > 0.8 and p[2] > 10.0
-            assert sorted((leg.start, leg.end)) == pytest.approx([low, high], abs=0.5)
+            assert min(leg.start, leg.end) == pytest.approx(low, abs=0.1) and high < max(leg.start, leg.end) < s.radius + 0.6
             assert -0.95 < leg.pitch < 1.0       # 云台转得到
     for i in range(4):
         for k in range(11):

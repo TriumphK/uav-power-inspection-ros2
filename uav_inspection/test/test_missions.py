@@ -293,6 +293,20 @@ def test_turbine_long(turbine):
     assert r.close and r.value == 6000.0 and '300 x' in r.text and r.detail[3] == 3.0
 
 
+def test_turbine_twin(turbine):
+    """朝向差了一点，前后两趟算出来离叶根差半米，当成了两处；抵近一看是同一处，只报一条"""
+    m = turbine
+    p = [[float(v) for v in m.rotor.at('A', r, 45.0, 0.2)] for r in (20.0, 20.6, 20.2, 20.3)]
+    m.add(blade_result('A', 20.0, 'crack', 2, position=p[0], length=0.1), False)
+    m.add(blade_result('A', 20.6, 'crack', 2, view=315.0, position=p[1], length=0.1), False)
+    assert len(m.spots) == 2
+    for spot, r, k in zip(m.spots, (20.2, 20.3), (2, 3)):
+        near = blade_result('A', r, 'crack', 2, position=p[k], length=0.1, close=True)
+        spot.close = (near, m.unpack(near, m.rotor))
+    m.wrap_up()
+    assert [r.item for r in m.results if r.item] == ['A-20.2']
+
+
 def test_turbine_missed(turbine):
     """没看到的那一截要写出来"""
     turbine.legs['C'][1].missed[:] = [(10.0, 14.5)]

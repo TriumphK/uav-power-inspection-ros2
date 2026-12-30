@@ -235,7 +235,7 @@ class TurbineSite:
                停成“一片朝正下方”时四面都看得到，偏十来度也可以
         """
         low, high = self.reach()
-        rs = np.arange(low, high + 1e-6, 0.5)
+        rs = np.arange(low, high + 0.9, 0.5)            # 飞过叶尖一点：看到了叶尖，才知道沿着叶片偏了多少
         out = []
         for i, nominal in enumerate(VIEWS):
             best = None
@@ -252,7 +252,7 @@ class TurbineSite:
                 out.append(Leg(blade, nominal, distance, None, None, [], 0.0, 0.0, [(low, high)]))
                 continue
             r0, r1 = float(rs[first]), float(rs[last - 1])
-            missed = [(a, b) for a, b in ((low, r0), (r1, float(rs[-1]))) if b - a > 0.6]
+            missed = [(a, b) for a, b in ((low, r0), (r1, high)) if b - a > 0.6]
             if i % 2 == 0:
                 r0, r1 = r1, r0
             via = []

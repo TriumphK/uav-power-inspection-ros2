@@ -1,3 +1,4 @@
+from collections import namedtuple
 import math
 
 import cv2
@@ -18,6 +19,8 @@ CELL = STRIDE / SCALE               # 一格多大 m
 WIDE = 96                           # 横着多少格
 CLASSES = ['clean', 'erosion', 'crack', 'burn', 'oil']      # 好的、腐蚀和涂层脱落、裂纹、雷击、油污
 TITLES = {'erosion': '腐蚀、涂层脱落', 'crack': '裂纹', 'burn': '雷击损伤', 'oil': '油污'}
+# 一张图上看到的：正对着哪里，从第几格开始，每一格是哪一类的把握，哪些格子在叶片上而且看清楚了，拉平的图（没有问题就不留），哪些格子拍到了
+Look = namedtuple('Look', 'here first chance seen strip shot')
 PLACES = {'leading': '前缘', 'trailing': '后缘', 'suction': '背风面', 'pressure': '迎风面'}
 
 
@@ -227,20 +230,22 @@ class BladeScan:
         self.site, self.rotor, self.blade, self.net, self.rules = site, rotor, blade, net, rules
         self.o, self.b, self.n, self.s = rotor.line(blade)
         self.known = blade in rotor.offsets     # 叶片在哪里已经量准了
-        self.rows = int(math.ceil(site.radius / CELL)) + 4
+        self.rows = int(math.ceil((site.radius + 1.6) / CELL))
         self.t = None               # 横着的方向，第一张图定下来以后不变
         self.view = None            # 从叶片看相机的方向
         self.distance = 9.0         # 相机离叶片中心线多远
         self.border = -0.5 * WIDE * CELL        # 拉平的图最左边是偏离中心线多少 m。相机没有正对着中心线时，跟着相机挪
         self.shift = (0.0, 0.0) if self.known else None     # 上一张图里叶片中心线实际比算出来的偏了多少 m，和沿叶片的斜率
         self.centers = []           # [(离轮毂中心多远, 那里偏了多少)]，只记对得准的
-        self.looks = []             # [(正对着哪里, 从第几格, 每一格是什么, 哪些格子在叶片上、看清楚了, 拉平的图, 哪些格子拍到了)]
+        self.base = self.o          # 叶片从哪里开始。沿着叶片偏了多少，看到叶尖才知道，知道以后跟着挪
+        self.tips = 0               # 看到过几次叶尖
+        self.looks = []
 
     def add(self, frame):
         """返回这张图上看清楚了几米，0 是没有用上"""
         camera = frame.camera
-        here = float((camera.t - self.o) @ self.b)
-        v = camera.t - self.o - here * self.b
+        here = float((camera.t - self.base) @ self.b)
+        v = camera.t - self.base - here * self.b
         distance = float(np.linalg.norm(v))
         if distance < 2.0:
             return 0.0
@@ -258,7 +263,7 @@ class BladeScan:
             return 0.0
         ok = np.zeros(len(r), bool)
         for side in (-0.4, 0.0, 0.4):           # 弦长的几分之几：三条线有一条在画面里就行
-            uv, depth = camera.project(self.o + r[:, None] * self.b + side * self.site.section(here)[0] * self.t)
+            uv, depth = camera.project(self.base + r[:, None] * self.b + side * self.site.section(here)[0] * self.t)
             ok |= (depth > 1.0) & (uv[:, 0] > 4) & (uv[:, 0] < camera.width - 5) & (uv[:, 1] > 4) & (uv[:, 1] < camera.height - 5)
         if ok.sum() * CELL < 1.0:
             return 0.0
@@ -272,21 +277,23 @@ class BladeScan:
             self.centers.append((here, shift + slope * (here - 0.5 * self.site.radius)))
         elif self.shift is None or sure < 0.0:
             return 0.0
+        if last * CELL > self.site.radius - 0.3:
+            self.find_tip(frame, first)
         strip, seen = self.unroll(frame, first, last, *self.shift)      # 边看不清（和后面的塔筒一个颜色）就用上一张的
         left, right = self.trim(strip, seen, first, last)
         shot = cv2.erode((cv2.resize(seen, (WIDE, last - first), interpolation=cv2.INTER_AREA) > 250).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0       # 紧挨着画面边上的不要
         seen = shot & inside_cells(left, right, last - first, WIDE)
         chance = self.net(wipe(strip, left, right))
         doubt = (chance[1:].sum(0) * seen).max() > 0.5
-        self.looks.append((here, first, chance.astype(np.float16), seen, strip if doubt else None, shot))
+        self.looks.append(Look(here, first, chance.astype(np.float16), seen, strip if doubt else None, shot))
         return (last - first) * CELL
 
     def flatten(self, frame, first, last, ones=False):
-        """当成一块平板拉平，用来对边：第 first 格到第 last 格（离轮毂中心多远），横着以叶片中心线为中间"""
+        """当成一块平板拉平，用来对边：第 first 格到第 last 格（离轮毂中心多远）"""
         r0, r1, x0, x1 = first * CELL, last * CELL, self.border, self.border + WIDE * CELL
         corners = []
         for r, x in ((r0, x0), (r0, x1), (r1, x1), (r1, x0)):
-            corners.append(self.o + r * self.b + x * self.t)
+            corners.append(self.base + r * self.b + x * self.t)
         uv, depth = frame.camera.project(corners)
         if (depth < 1.0).any():
             return None
@@ -295,6 +302,42 @@ class BladeScan:
         m = cv2.getPerspectiveTransform(flat, uv.astype(np.float32) - 0.5)
         image = np.full(frame.color.shape[:2], 255, np.uint8) if ones else frame.color
         return cv2.warpPerspective(image, m, (width, height), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_CONSTANT if ones else cv2.BORDER_REPLICATE)
+
+    def find_tip(self, frame, first, beyond=1.2):
+        """
+            叶尖在画面里：沿着叶片的中心线往外看，到哪里就不是叶片了，和图纸上的长度一比，就知道沿着叶片偏了多少
+            ---横着偏多少每张图都量得出来，沿着叶片只有这一个地方可以对。朝向差 2 度，隔着 9 m 就差三十厘米
+            ---从叶根飞过来的，前面看过的也跟着挪。后面是塔筒、是灰的天，看到的可能是别的东西的边，就不挪
+        """
+        last = int((self.site.radius + beyond) / CELL)
+        strip, seen = self.flatten(frame, first, last), self.flatten(frame, first, last, ones=True)
+        if strip is None:
+            return
+        shift, slope = self.shift
+        rows = np.arange(0, len(strip), 2)
+        r = first * CELL + (rows + 0.5) / SCALE
+        middle = np.interp(r, *np.array([(v, 0.5 * sum(self.edges(v))) for v in np.linspace(r[0], self.site.radius, 12)]).T) + shift + slope * (r - 0.5 * self.site.radius)
+        k = np.clip(np.round((middle - self.border) * SCALE).astype(int)[:, None] + np.arange(-3, 4), 0, strip.shape[1] - 1)
+        ok = (seen[rows[:, None], k] > 250).all(1)
+        near = ok & (r > self.site.radius - 1.6)
+        if near.sum() < 60:
+            return
+        like, r = blade_like(strip[rows[near][:, None], k[near]]).mean(1) - 0.5, r[near]
+        inner = np.cumsum(like)
+        best = int(np.argmax(2.0 * inner - inner[-1]))      # 里面都像叶片，外面都不像
+        if best < 15 or best > len(r) - 13 or like[:best].mean() < 0.35 or like[best + 1:].mean() > -0.35:
+            return
+        end = np.flatnonzero(near)[max(0, best - 30):best]
+        if blade_like(strip[rows[end][:, None], np.clip(k[end, 3:4] + np.arange(-80, 81, 2), 0, strip.shape[1] - 1)]).mean() > 0.35:       # 真的叶尖不到 0.2
+            return
+        off = float(r[best]) - self.site.radius
+        off = off if self.tips == 0 else 0.4 * off          # 第一次看到就挪过去，后面慢慢跟
+        if self.tips == 0:
+            n = int(round(off / CELL))
+            self.looks = [k._replace(here=k.here - off, first=max(0, k.first - n)) for k in self.looks]
+            self.centers = [(a - off, x) for a, x in self.centers]
+        self.tips += 1
+        self.base = self.base + off * self.b
 
     def unroll(self, frame, first, last, shift, slope):
         """
@@ -309,7 +352,7 @@ class BladeScan:
             side, _, skin = self.visible(float(np.clip(r, self.site.root, self.site.radius)))
             front = np.interp(x, side, (skin - self.o) @ self.view)
             across = x * (1.0 - front / self.distance) + shift + slope * (r - 0.5 * self.site.radius)
-            uv, depth = frame.camera.project(self.o + r * self.b + across[:, None] * self.t + front[:, None] * self.view)
+            uv, depth = frame.camera.project(self.base + r * self.b + across[:, None] * self.t + front[:, None] * self.view)
             uv[depth < 1.0] = -1e4
             rows.append(uv)
         rows = np.stack(rows).astype(np.float32)                # (站, 横着, 2)
@@ -348,6 +391,9 @@ class BladeScan:
         gradient = self.slopes(strip, seen, (5, 5), 3)          # 往右 3 个像素是那条边
         rows = np.arange(first + 2, last - 2, 3)
         r = (rows + 0.5) * CELL
+        body = r < self.site.radius - 1.5                       # 叶尖收得快，沿着叶片差一点就对不上，先不看它
+        if body.sum() > 6:
+            rows, r = rows[body], r[body]
         both = np.array([self.edges(v) for v in r])
         y = ((rows - first + 0.5) * STRIDE).astype(int)
         shifts = np.arange(-0.90, 0.901, 0.02)
@@ -418,8 +464,8 @@ class BladeScan:
     def covered(self):
         """看清楚了的有哪几段：[(从, 到)]，离轮毂中心多远 m"""
         middle, k = np.zeros(self.rows, int), int(-self.border / CELL)
-        for _, first, _, seen, _, _ in self.looks:
-            middle[first:first + len(seen)] += seen[:, k - 3:k + 3].all(1)
+        for look in self.looks:
+            middle[look.first:look.first + len(look.seen)] += look.seen[:, k - 1:k + 1].all(1)
         out, start = [], None
         for i, ok in enumerate([*(middle > 0), False]):
             if ok and start is None:
@@ -434,17 +480,18 @@ class BladeScan:
         """[{'kind', 'r', 'place', 'length', 'width', 'area', 'level', 'text', 'view', 'position', 'confidence'}]"""
         hit, count = np.zeros((self.rows, WIDE), np.float32), np.zeros((self.rows, WIDE), np.float32)
         ring, loose = np.ones((3, 3), np.uint8), np.ones((5, 3), np.uint8)
-        for _, first, chance, seen, _, shot in self.looks:
-            bad = chance[1:].sum(0).astype(np.float32) * seen
-            hit[first:first + len(seen)] += cv2.dilate(bad, loose) * shot       # 几张图之间差一点也算对得上：横着有两条边对着，沿着叶片只靠定位，差得多一些
-            count[first:first + len(seen)] += shot                              # 别的图上这里是叶片外面，也算一票反对
+        for look in self.looks:
+            rows = slice(look.first, look.first + len(look.seen))
+            bad = look.chance[1:].sum(0).astype(np.float32) * look.seen
+            hit[rows] += cv2.dilate(bad, loose) * look.shot     # 几张图之间差一点也算对得上：横着有两条边对着，沿着叶片只靠定位，差得多一些
+            count[rows] += look.shot                            # 别的图上这里是叶片外面，也算一票反对
         mask = ((hit > self.rules['chance'] * count) & (count >= self.rules['looks'])).astype(np.uint8)
         total, labels = cv2.connectedComponents(cv2.dilate(mask, ring), connectivity=8)
         out = []
         for i in range(1, total):
             where = cv2.dilate((labels == i).astype(np.uint8), ring) > 0
             rows = np.flatnonzero(where.any(1))
-            found = [self.measure(where, look) for look in self.looks if look[1] <= rows[0] and look[1] + len(look[3]) > rows[-1]]
+            found = [self.measure(where, look) for look in self.looks if look.first <= rows[0] and look.first + len(look.seen) > rows[-1]]
             found = [k for k in found if k is not None]
             if not found:           # 太长，一张图装不下：用看得最多的那几张
                 found = [k for k in (self.measure(where, look) for look in self.looks) if k is not None]
@@ -460,13 +507,12 @@ class BladeScan:
 
     def measure(self, where, look):
         """在一张图上量：[哪一类的把握..., r, x, 长, 绕着叶片多宽, 面积, 是不是横的]"""
-        _, first, chance, seen, _, _ = look
-        chance = chance[1:].astype(np.float32)
-        bad = chance.sum(0) * seen * where[first:first + len(seen)]
+        chance = look.chance[1:].astype(np.float32)
+        bad = chance.sum(0) * look.seen * where[look.first:look.first + len(look.seen)]
         rows, columns = np.nonzero(bad > 0.5)
         if len(rows) < self.rules['cells']:
             return None
-        r, x = (rows + first + 0.5) * CELL, (columns + 0.5) * CELL + self.border
+        r, x = (rows + look.first + 0.5) * CELL, (columns + 0.5) * CELL + self.border
         side, arc, _ = self.visible(float(r.mean()))
         around = np.interp(x, side, arc)        # 横着的位置换成绕着叶片走了多远，斜着看的地方就不会量短了
         every = (np.arange(WIDE) + 0.5) * CELL + self.border
@@ -524,16 +570,16 @@ class BladeScan:
 
     def picture(self, found):
         """留下来的图：拉平以后的那一截，圈出来"""
-        looks = [k for k in self.looks if k[4] is not None and k[1] * CELL < found['r'] < (k[1] + len(k[3])) * CELL]
+        looks = [k for k in self.looks if k.strip is not None and k.first * CELL < found['r'] < (k.first + len(k.seen)) * CELL]
         if not looks:
             return None
-        _, first, _, _, strip, _ = min(looks, key=lambda k: abs(k[0] - found['r']))
-        y, x = (found['r'] / CELL - first) * STRIDE, (found['x'] - self.border) * SCALE
+        look = min(looks, key=lambda k: abs(k.here - found['r']))
+        y, x = (found['r'] / CELL - look.first) * STRIDE, (found['x'] - self.border) * SCALE
         long_side, short_side = 50.0 * found['length'] + 10, 50.0 * min(found['width'], 1.0) + 10
         wide, tall = (long_side, short_side) if found['across'] else (short_side, long_side)
         half = int(max(100, tall + 40))
-        y0, y1 = max(0, int(y) - half), min(strip.shape[0], int(y) + half)
-        out = cv2.resize(strip[y0:y1], None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+        y0, y1 = max(0, int(y) - half), min(look.strip.shape[0], int(y) + half)
+        out = cv2.resize(look.strip[y0:y1], None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
         cv2.rectangle(out, (int(2 * (x - wide)), int(2 * (y - y0 - tall))), (int(2 * (x + wide)), int(2 * (y - y0 + tall))), (0, 0, 255), 2)
         return out
 

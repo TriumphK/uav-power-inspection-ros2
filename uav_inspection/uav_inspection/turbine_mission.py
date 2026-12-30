@@ -14,22 +14,27 @@ from uav_perception.thermal import NORMAL, UNKNOWN
 from uav_sites.turbine import blade_offset, view_name
 
 
+def one_place(a, b):
+    """两次看到的是不是同一处：沿着叶片、绕着叶片都挨得上才是。长长的一条不能把旁边的也算进来"""
+    (la, wa), (lb, wb) = [(f['width'], f['length']) if f['across'] else (f['length'], f['width']) for f in (a, b)]
+    return (a['blade'] == b['blade'] and abs(a['local'][0] - b['local'][0]) < 0.30 + 0.5 * max(la, lb)
+            and math.dist(a['local'][1:], b['local'][1:]) < 0.30 + 0.5 * max(wa, wb))
+
+
 class Spot:
     """叶片上的一处问题：从几个方向看到过，抵近看过没有"""
 
     def __init__(self, result, found):
         self.results, self.found = [result], [found]
-        self.close = None               # 抵近看的 (InspectionResult, 缺陷)，没有找到缺陷时后面是 None
+        self.close = None               # 抵近看的 (InspectionResult, 缺陷)，没有找到缺陷时两个都是 None
 
     def same(self, found):
-        """沿着叶片、绕着叶片都挨得上才是同一处。长长的一条不能把旁边的也算进来"""
-        def size(f):
-            return (f['width'], f['length']) if f['across'] else (f['length'], f['width'])
+        return any(one_place(f, found) for f in self.found)
 
-        def near(f):
-            along, around = [0.30 + 0.5 * max(a, b) for a, b in zip(size(f), size(found))]
-            return abs(f['local'][0] - found['local'][0]) < along and math.dist(f['local'][1:], found['local'][1:]) < around
-        return any(f['blade'] == found['blade'] and near(f) for f in self.found)
+    def twin(self, other):
+        """抵近一看，两处其实是同一处：朝向慢慢变，前后两趟算出来的位置会差一截，扫描的时候没有合到一起"""
+        a, b = [s.close[1] if s.close else None for s in (self, other)]
+        return a is not None and b is not None and a['kind'] == b['kind'] and one_place(a, b)
 
 
 class TurbineMission(Mission):
@@ -251,7 +256,15 @@ class TurbineMission(Mission):
         return found
 
     def wrap_up(self):
-        for spot in sorted(self.spots, key=lambda s: (s.found[0]['blade'], s.found[0]['r'])):
+        spots = []
+        for spot in self.spots:
+            twin = next((s for s in spots if s.twin(spot)), None)
+            if twin:
+                twin.results += spot.results
+                twin.found += spot.found
+            else:
+                spots.append(spot)
+        for spot in sorted(spots, key=lambda s: (s.found[0]['blade'], s.found[0]['r'])):
             kind = blade.vote(spot.found, spot.close[1] if spot.close else None)
             far = blade.combine(spot.found, self.rules)
             best = max(zip(spot.results, spot.found), key=lambda k: (-k[1]['slant'], k[1]['area']))[0]
