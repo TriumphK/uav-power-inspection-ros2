@@ -10,6 +10,10 @@ jobs:
   blade:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ['--steps 5000 --seed 11', '--steps 9000 --seed 12']
     steps:
       - uses: actions/checkout@v5
       - name: deps
@@ -21,5 +25,5 @@ jobs:
         run: |
           . /tmp/v/bin/activate
           export PYTHONPATH=$PWD/uav_perception:$PWD/uav_sites:$PWD/uav_landing
-          python3 uav_perception/scripts/train_blade.py --output /tmp/blade.onnx $(cat ci/train_blade.txt)
+          python3 uav_perception/scripts/train_blade.py --output /tmp/blade.onnx ${{ matrix.args }}
           ls -la /tmp/blade.onnx; echo MODEL_BEGIN; gzip -9c /tmp/blade.onnx | base64 -w 200; echo MODEL_END
