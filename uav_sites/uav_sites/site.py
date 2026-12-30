@@ -77,12 +77,14 @@ def read_pads(data):
 
 
 def load_site(path):
-    """读站点配置，type 是 line 返回 LineSite，是 station 返回 StationSite"""
+    """读站点配置，按 type 返回 LineSite、StationSite、SolarSite 或者 TurbineSite"""
     from uav_sites.line import LineSite
+    from uav_sites.solar import SolarSite
     from uav_sites.station import StationSite
+    from uav_sites.turbine import TurbineSite
     with open(path, encoding='utf-8') as f:
         data = yaml.safe_load(f)
-    kinds = {'line': LineSite, 'station': StationSite}
+    kinds = {k.kind: k for k in (LineSite, StationSite, SolarSite, TurbineSite)}
     if data.get('type') not in kinds:
-        raise ValueError(f'{path} 里的 type 要写 line 或者 station')
+        raise ValueError(f'{path} 里的 type 要写 {"、".join(kinds)} 里的一个')
     return kinds[data['type']](data)

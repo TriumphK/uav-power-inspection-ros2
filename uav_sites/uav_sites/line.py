@@ -45,6 +45,9 @@ class LineSite:
         ---map() 给避碰和规划用，inspection_stops() 给编队巡线用
     """
 
+    kind = 'line'
+    indoor = False
+
     def __init__(self, data):
         self.name = data['name']
         self.data = data
@@ -165,3 +168,8 @@ class LineSite:
         """两层之间隔多高，五机编队上下两架隔这么远"""
         z = [float(a['z']) for a in self.arms]
         return (z[-1] - z[0]) / max(1, len(z) - 1)
+
+    def fleet_params(self):
+        """编队管理的参数：环抱队形的尺寸跟着线路走"""
+        return {'bracket.side': self.standoff, 'bracket.gap': self.level_gap(),
+                'bracket.top': float(self.tower_shape['height']) + self.keep_live + 4.0, 'bracket.look': self.look()}

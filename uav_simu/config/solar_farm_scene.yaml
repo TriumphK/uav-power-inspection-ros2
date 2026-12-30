@@ -1,0 +1,24 @@
+# 光伏场景里放哪些缺陷。只给仿真和打分用，巡检程序不读这个文件
+ambient: 28.0           # 环境温度 度
+irradiance: 850.0       # 板面上的辐照度 W/m2
+module: 52.0            # 正常组件的温度
+frame: 45.0             # 铝边框，看起来凉一些
+soil: 38.0              # 地面
+sky: [0.55, 0.70, 0.92]
+ground: [0.52, 0.45, 0.33]
+
+# 组件编号：排-支架-上下（U、D）和从西往东第几块
+# hot：单片热斑，cells 是 [横着第几片, 竖着第几个半片, 高多少度]，从左下角数
+# diode：哪几个三分之一被旁路，1 在西边；module：整块没有发电；string：整串没有发电
+# dirt：鸟粪，weeds：草挡住了下边，crack：玻璃碎了
+faults:
+  1-1-D7: {kind: hot, cells: [[4, 9, 26.0]]}
+  2-1-D12: {kind: hot, cells: [[2, 17, 14.0], [5, 18, 33.0], [5, 19, 30.0]]}
+  2-2-U15: {kind: diode, parts: [1], rise: 7.0}
+  3-1-D20: {kind: dirt, at: [0.40, 1.25], size: [0.26, 0.20], rise: 17.0}
+  3-2-U22: {kind: crack, rise: 9.0}
+  4-2-U: {kind: string, rise: 6.0}
+  5-1-U3: {kind: module, rise: 6.5}
+  5-2-D9: {kind: diode, parts: [2, 3], rise: 7.0}
+  6-2-D26: {kind: weeds, rise: 13.0}
+  6-1-U11: {kind: hot, cells: [[3, 5, 12.0]]}
