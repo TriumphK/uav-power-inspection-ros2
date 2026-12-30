@@ -1,0 +1,27 @@
+# x500 的单机参数，室外用。uav_agent_node 读
+# 写在 /** 下面，launch 里给的同名参数才能盖过它
+/**:
+  ros__parameters:
+    radius: 0.40            # 算上桨叶的半径 m
+    leg_height: 0.24        # 机体原点离脚架底部多高 m
+    takeoff_height: 2.5     # m
+    takeoff_speed: 1.0
+    fly_speed: 4.0          # 单独飞行、返航 m/s
+    fly_acc: 1.5
+    catch_speed: 2.5        # 归队时比编队快多少 m/s
+    return_height: 8.0      # 返航高度 m，几号机就再加几个 return_step
+    return_step: 1.5
+    battery_return: 0.25    # 低于多少自己返航
+    battery_land: 0.10      # 低于多少就地降落
+    battery_join: 0.35      # 低于多少不起飞、不进编队
+    reference_lost: 20.0    # 编队的消息断了多久自己返航 s
+    route_margin: 0.4       # 绕障碍物时，比避碰的距离再多留多少 m
+    safety:
+      gap: 0.8              # 两架的外廓之间至少隔多远 m
+      vertical: 2.0         # 上下方向要离得更远，避开下洗气流
+      brake: 2.0            # 刹车加速度 m/s^2
+      max_speed: 7.0
+    landing:
+      approach_height: 3.0  # 在坪面上方多高开始找标识 m
+      align_height: 1.8
+      search_time: 25.0

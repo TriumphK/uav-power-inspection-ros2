@@ -1,0 +1,5 @@
+# px4_msgs 不在 package.xml 里：不用 PX4 的人不需要它，rosdep 也找不到它。
+# 工作空间里有它的时候，让 colcon 先编译它，再编译这个包
+{
+    "dependencies": ["px4_msgs"]
+}
