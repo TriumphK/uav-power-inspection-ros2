@@ -1,0 +1,38 @@
+# 每次推送到 main 时，在干净的 ROS 2 Jazzy 环境里装依赖、编译、跑单元测试
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  jazzy:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: src/uav-power-inspection-ros2
+
+      - name: 装依赖
+        run: |
+          apt-get update
+          for i in 1 2 3; do rosdep update --rosdistro jazzy && break; sleep 20; done    # 偶尔会遇到网络错误
+          rosdep install --from-paths src --ignore-src -r -y --rosdistro jazzy
+
+      - name: 编译
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --event-handlers console_cohesion+ --cmake-args -DCMAKE_BUILD_TYPE=Release
+
+      - name: 单元测试
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          export AMENT_CPPCHECK_ALLOW_SLOW_VERSIONS=1    # Ubuntu 24.04 带的 cppcheck 版本，默认会跳过
+          colcon test
+          colcon test-result --verbose
