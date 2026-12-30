@@ -4,7 +4,7 @@ string[] items      # 看哪几台设备：绝缘子串、柜子、光伏组件�
 string[] tasks      # temperature 测温，cabinet 机柜状态，person 人员，insulator 绝缘子，module 光伏组件，rotor 叶片停在哪里，blade 叶片表面
 bool close          # 是抵近看
 float32 pitch       # 云台往下转多少 rad，0 是平着看。没有云台的不用管
-float32[] state     # 看叶片时要：机头朝向、停机角度 rad（rotor 看出来的）
+float32[] state     # 看叶片时要：机头朝向、停机角度 rad（rotor 看出来的），量准以后再加四个数，见 uav_sites 的 blade_offset
 ---
 bool success
 string message

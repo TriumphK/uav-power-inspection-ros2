@@ -76,7 +76,7 @@ class Inspector:
         return os.path.join(self.share, 'models', name)
 
     def inspect(self, frames, items, tasks, state=()):
-        """返回 ([Finding], 算了多久 ms)。state 是风机的机头朝向、停机角度，看叶片时才要"""
+        """返回 ([Finding], 算了多久 ms)。state 看叶片时才要：机头朝向、停机角度，叶片的位置量准以后再加四个数"""
         start = time.perf_counter()
         out = []
         for task in tasks:
@@ -97,7 +97,7 @@ class Inspector:
                 elif task == 'temperature':
                     out.append(self.temperature(frames, item))
                 elif task == 'blade':
-                    scan = self.start_scan('blade', [item], state, looks=1)
+                    scan = self.start_scan('blade', [item], state, close=True)
                     for f in frames:
                         scan.add(f)
                     out += self.finish_scan(scan)[0] if scan.looks else [Finding(item, 'blade', UNKNOWN, text='没有看清', confidence=0.0)]
@@ -204,8 +204,8 @@ class Inspector:
         return Finding(item, 'cabinet', SERIOUS if wrong else NORMAL, float(len(wrong)), unit='处', text=text, confidence=sure, picture=picture)
 
     # ---------- 边飞边看 ----------
-    def start_scan(self, task, items, state=(), looks=None):
-        """返回一个能 add(frame) 的东西，看完交给 finish_scan。looks 是同一个地方至少拍到几张才算"""
+    def start_scan(self, task, items, state=(), close=False):
+        """返回一个能 add(frame) 的东西，看完交给 finish_scan。close 是抵近看叶片，判据松一点"""
         if task == 'module':
             if self.modules is None:
                 self.modules = solar.ModuleNet(self.model('solar.onnx'))
@@ -217,9 +217,10 @@ class Inspector:
         if self.surface is None:
             self.surface = blade.BladeNet(self.model('blade.onnx'))
         rules = self.rules('blade')
-        if looks:
-            rules['looks'] = looks
-        return blade.BladeScan(self.site, self.site.rotor(state[0], state[1]), items[0], self.surface, rules)
+        if close:
+            rules.update(rules['close'])
+        offsets = {items[0]: state[2:6]} if len(state) >= 6 else None
+        return blade.BladeScan(self.site, self.site.rotor(state[0], state[1], offsets), items[0], self.surface, rules)
 
     def finish_scan(self, scan):
         """返回 ([有问题的 Finding], [看清楚了哪些])"""

@@ -5,12 +5,13 @@ string area         # 光伏是第几排，风机是哪片叶片
 string[] items      # 光伏只看哪几个支架或者哪几排，空着就是拍到什么看什么；风机写叶片的编号
 string task         # module 光伏组件，blade 叶片表面
 float32 pitch       # 云台往下转多少 rad
-float32[] state     # 看叶片时要：机头朝向、停机角度 rad
+float32[] state     # 看叶片时要：机头朝向、停机角度 rad，量准以后再加四个数，见 uav_sites 的 blade_offset
 ---
 bool success
 string message
 InspectionResult[] results      # 只有有问题的
 string[] seen       # 看清楚了哪些：光伏是组件的编号；叶片是一段一段的“从 到”，离轮毂中心多远 m
+float32[] offset    # 看叶片时：这一趟量出来叶片偏了多少，三个数，见 uav_sites 的 blade_offset。没有量准就空着
 uint32 images
 uint64 raw_bytes
 float32 compute_ms  # 一共算了多久

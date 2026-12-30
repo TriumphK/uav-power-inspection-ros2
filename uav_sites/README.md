@@ -5,7 +5,6 @@
 | --- | --- |
 | [line_220kv.yaml](config/line_220kv.yaml) | 室外：220 kV 双回线路，三基塔，18 串绝缘子，6 个停机坪，1 个会走的平台 |
 | [power_station.yaml](config/power_station.yaml) | 室内：一层供电小室，六个房间，33 台设备，3 个停机坪，1 个会走的平台 |
-
 | [solar_farm.yaml](config/solar_farm.yaml) | 室外：光伏方阵，6 排 12 个支架，672 块组件，370 kW，5 个停机坪，1 个会走的平台 |
 | [wind_turbine.yaml](config/wind_turbine.yaml) | 室外：一台 1.5 MW 风机，叶轮直径 77 m，轮毂高 65 m，5 个停机坪，1 个会走的平台 |
 
@@ -36,6 +35,7 @@
 复制一份 `wind_turbine.yaml`：
 - `tower`、`hub`、`nacelle`：塔筒、轮毂、机舱的尺寸
 - `blade`：叶根、叶尖离轮毂中心多远，几个截面的弦长、相对厚度、扭角，停机时的桨距角。没有图纸时量几个地方的宽度也行，差 10% 以内不影响
+- `blade` 里的 `marks`：编号、接闪器在哪里。识别时整个落在里面的不当成缺陷，伸到外面的照样报
 - `scada`：每次去之前改成风机自己报的机头朝向、第一片叶片停在哪里
 - `keep`：离叶片、塔筒至少多远，**以风场的规程为准**，配置里的 3 m 只是仿真用的
 

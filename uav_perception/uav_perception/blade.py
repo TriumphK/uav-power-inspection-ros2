@@ -196,19 +196,21 @@ class BladeScan:
 
     def __init__(self, site, rotor, blade, net, rules):
         self.site, self.rotor, self.blade, self.net, self.rules = site, rotor, blade, net, rules
-        self.b, self.s = rotor.axes(blade)
+        self.o, self.b, self.n, self.s = rotor.line(blade)
+        self.known = blade in rotor.offsets     # 叶片在哪里已经量准了，只在附近几厘米里对边
         self.rows = int(math.ceil(site.radius / CELL)) + 4
         self.t = None               # 横着的方向，第一张图定下来以后不变
         self.view = None            # 从叶片看相机的方向
         self.distance = 9.0         # 相机离叶片中心线多远
-        self.shift = None           # 上一张图里叶片中心线实际比算出来的偏了多少 m，和沿叶片的斜率
+        self.shift = (0.0, 0.0) if self.known else None     # 上一张图里叶片中心线实际比算出来的偏了多少 m，和沿叶片的斜率
+        self.centers = []           # [(离轮毂中心多远, 那里偏了多少)]，只记对得准的
         self.looks = []             # [(正对着哪里, 从第几格, 每一格是什么, 看清楚了没有, 拉平的图)]
 
     def add(self, frame):
         """返回这张图上看清楚了几米，0 是没有用上"""
         camera = frame.camera
-        here = float((camera.t - self.rotor.hub) @ self.b)
-        v = camera.t - self.rotor.hub - here * self.b
+        here = float((camera.t - self.o) @ self.b)
+        v = camera.t - self.o - here * self.b
         distance = float(np.linalg.norm(v))
         if distance < 2.0:
             return 0.0
@@ -221,8 +223,10 @@ class BladeScan:
         r = np.arange(max(self.site.root + 0.4, here - reach), min(self.site.radius, here + reach), CELL)
         if len(r) < 8:
             return 0.0
-        uv, depth = camera.project(self.rotor.hub + r[:, None] * self.b)
-        ok = (depth > 1.0) & (uv[:, 0] > 4) & (uv[:, 0] < camera.width - 5) & (uv[:, 1] > 4) & (uv[:, 1] < camera.height - 5)
+        ok = np.zeros(len(r), bool)
+        for side in (-0.4, 0.0, 0.4):           # 弦长的几分之几：三条线有一条在画面里就行
+            uv, depth = camera.project(self.o + r[:, None] * self.b + side * self.site.section(here)[0] * self.t)
+            ok |= (depth > 1.0) & (uv[:, 0] > 4) & (uv[:, 0] < camera.width - 5) & (uv[:, 1] > 4) & (uv[:, 1] < camera.height - 5)
         if ok.sum() * CELL < 1.0:
             return 0.0
         first, last = int(r[ok][0] / CELL), int(r[ok][-1] / CELL)
@@ -230,11 +234,12 @@ class BladeScan:
         if strip is None:
             return 0.0
         shift, slope, sure = self.align(strip, self.flatten(frame, first, last, 0.0, 0.0, ones=True), first, last)
-        if sure < self.rules['align_sure']:     # 边看不清（和后面的塔筒一个颜色），用上一张的
-            if self.shift is None:
-                return 0.0
-            shift, slope = self.shift
-        self.shift = (shift, slope)
+        if sure >= self.rules['align_sure']:
+            self.shift = (shift, slope)
+            self.centers.append((here, shift + slope * (here - 0.5 * self.site.radius)))
+        elif self.shift is None:
+            return 0.0
+        shift, slope = self.shift               # 边看不清（和后面的塔筒一个颜色）就用上一张的
         strip = self.flatten(frame, first, last, shift, slope)
         seen = self.flatten(frame, first, last, shift, slope, ones=True)
         left, right = self.trim(strip, seen, first, last)
@@ -249,7 +254,7 @@ class BladeScan:
         r0, r1, half = first * CELL, last * CELL, 0.5 * WIDE * CELL
         corners = []
         for r, x in ((r0, -half), (r0, half), (r1, half), (r1, -half)):
-            corners.append(self.rotor.hub + r * self.b + (x + shift + slope * (r - 0.5 * self.site.radius)) * self.t)
+            corners.append(self.o + r * self.b + (x + shift + slope * (r - 0.5 * self.site.radius)) * self.t)
         uv, depth = frame.camera.project(corners)
         if (depth < 1.0).any():
             return None
@@ -261,7 +266,7 @@ class BladeScan:
 
     def ring(self, r, points):
         """r 处绕叶片一圈的点：在拉平的图上偏离中心线多少 m，朝着相机这边凸出来多少 m。近的那一边看起来大一些，要算进去"""
-        d = self.rotor.outline(self.blade, r, points) - self.rotor.hub - r * self.b
+        d = self.rotor.outline(self.blade, r, points) - self.o - r * self.b
         front = d @ self.view
         return (d @ self.t) * self.distance / (self.distance - front), front
 
@@ -284,9 +289,9 @@ class BladeScan:
         r = (rows + 0.5) * CELL
         both = np.array([self.edges(v) for v in r])
         y = ((rows - first + 0.5) * STRIDE).astype(int)
-        shifts = np.arange(-0.80, 0.801, 0.02)
+        shifts = np.arange(-0.16, 0.161, 0.01) if self.known else np.arange(-0.80, 0.801, 0.02)
         best = None
-        for slope in np.linspace(-0.03, 0.03, 7):
+        for slope in (0.0,) if self.known else np.linspace(-0.03, 0.03, 7):
             lean = slope * (r - 0.5 * self.site.radius)
             total = sum(edge_score(gradient, y, ((both[:, side] + lean)[:, None] + shifts) * SCALE + 0.5 * WIDE * STRIDE - 3.0) for side in (0, 1))
             k = int(np.argmax(total))
@@ -302,6 +307,8 @@ class BladeScan:
         places = first * CELL + (rows + 0.5) / SCALE
         coarse = np.linspace(places[0], places[-1], 24)
         both = np.array([self.edges(v) for v in coarse])
+        near = [np.array([self.edges(float(np.clip(v + d, self.site.root, self.site.radius))) for v in coarse]) for d in (-0.12, 0.12)]
+        tight = [np.max([both[:, 0], *[k[:, 0] for k in near]], 0), np.min([both[:, 1], *[k[:, 1] for k in near]], 0)]      # 沿着叶片也会差十来厘米，叶尖收得快，往里让一点
         gradient = self.slopes(strip, seen, (3, 7), 2)          # 往右 2 个像素是那条边
         a, b, c = [v.ravel() for v in np.meshgrid(np.arange(-reach, reach + 1), np.arange(-4, 5), np.arange(-3, 4), indexing='ij')]
         bend = a + b * t[:, None] + c * (t[:, None] ** 2 - 0.33)
@@ -310,8 +317,24 @@ class BladeScan:
         for side in (0, 1):
             x = np.interp(places, coarse, both[:, side]) * SCALE + 0.5 * WIDE * STRIDE
             best = int(np.argmax(edge_score(gradient, rows, x[:, None] + bend - 2.0, 60.0) - cost))
-            out.append(np.interp(np.arange(h), rows, x + bend[:, best]))
+            out.append(np.interp(np.arange(h), rows, x + bend[:, best] + np.interp(places, coarse, tight[side] - both[:, side]) * SCALE))
         return out
+
+    def offset(self):
+        """
+            这一趟量出来叶片的中心线偏了多少，给 blade_offset 用：(从哪个方向看的 度, 叶片中间那一点偏多少 m, 沿着叶片每走 1 m 再偏多少)
+            ---一张图可能对错，几十张连起来是一条直线，不在线上的不要。看得太短就量不准，返回 None
+        """
+        if len(self.centers) < 6 or np.ptp([k[0] for k in self.centers]) < 8.0:
+            return None
+        r, x = np.array(self.centers).T
+        r = r - 0.5 * self.site.radius
+        use = np.ones(len(r), bool)
+        for _ in range(4):
+            slope, middle = np.polyfit(r[use], x[use], 1)
+            far = np.abs(x - middle - slope * r)
+            use = far <= max(0.04, 2.0 * float(np.median(far)))
+        return math.degrees(math.atan2(self.view @ self.s, self.view @ self.n)) % 360.0, float(middle), float(slope)
 
     # ---------- 合起来 ----------
     def covered(self):
@@ -332,10 +355,10 @@ class BladeScan:
     def finish(self):
         """[{'kind', 'r', 'place', 'length', 'width', 'area', 'level', 'text', 'view', 'position', 'confidence'}]"""
         hit, count = np.zeros((self.rows, WIDE), np.float32), np.zeros((self.rows, WIDE), np.float32)
-        ring = np.ones((3, 3), np.uint8)
+        ring, loose = np.ones((3, 3), np.uint8), np.ones((5, 3), np.uint8)
         for _, first, chance, seen, _ in self.looks:
             bad = chance[1:].sum(0).astype(np.float32) * seen
-            hit[first:first + len(seen)] += cv2.dilate(bad, ring) * seen        # 前后两张差一格也算对得上
+            hit[first:first + len(seen)] += cv2.dilate(bad, loose) * seen       # 几张图之间差一点也算对得上：横着有两条边对着，沿着叶片只靠定位，差得多一些
             count[first:first + len(seen)] += seen
         mask = ((hit > self.rules['chance'] * count) & (count >= self.rules['looks'])).astype(np.uint8)
         total, labels = cv2.connectedComponents(cv2.dilate(mask, ring), connectivity=8)
@@ -349,7 +372,13 @@ class BladeScan:
                 found = [k for k in (self.measure(where, look) for look in self.looks) if k is not None]
             if found:
                 out.append(self.describe(found))
-        return [k for k in out if k is not None]
+        return [k for k in out if not self.is_mark(k)]
+
+    def is_mark(self, found):
+        """整个落在本来就有的编号、接闪器里。位置会差十来厘米，放宽一点"""
+        half = [0.5 * found[k] for k in (('width', 'length') if found['across'] else ('length', 'width'))]
+        x, chord = self.rotor.chordwise(self.blade, found['position']), self.site.section(found['r'])[0]
+        return any(abs(found['r'] - r) + half[0] < 0.5 * long + 0.15 and abs(x - at) * chord + half[1] < 0.5 * wide + 0.15 for _, r, at, long, wide in self.site.marks)
 
     def measure(self, where, look):
         """在一张图上量：[哪一类的把握..., r, x, 长, 绕着叶片多宽, 面积, 是不是横的]"""
@@ -360,7 +389,7 @@ class BladeScan:
         if len(rows) < self.rules['cells']:
             return None
         r, x = (rows + first + 0.5) * CELL, (columns + 0.5 - 0.5 * WIDE) * CELL
-        side, arc = self.visible(float(r.mean()))
+        side, arc, _ = self.visible(float(r.mean()))
         around = np.interp(x, side, arc)        # 横着的位置换成绕着叶片走了多远，斜着看的地方就不会量短了
         wide = np.clip(np.abs(np.interp(x + 0.5 * CELL, side, arc) - np.interp(x - 0.5 * CELL, side, arc)), 0.5 * CELL, 3.0 * CELL)
         points = np.stack([around, r], 1)
@@ -376,7 +405,7 @@ class BladeScan:
         return [*kinds, float(r.mean()), float(x.mean()), float(size[0]), float(size[1]), float((wide * CELL).sum()) * 1e4, float(across)]
 
     def visible(self, r, points=96):
-        """r 处朝着相机的那一面：横着的位置（从小到大）和对应的弧长（从后缘经过背风面算起）"""
+        """r 处朝着相机的那一面：横着的位置（从小到大）、对应的弧长（从后缘经过背风面算起）、在空间里的位置"""
         ring = self.rotor.outline(self.blade, r, points)
         side, front = self.ring(r, points)
         arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))])
@@ -389,7 +418,7 @@ class BladeScan:
         else:
             k, s = two, np.concatenate([arc[max(lo, hi):], whole + arc[:min(lo, hi) + 1]])
         order = np.argsort(side[k], kind='stable')
-        return side[k][order], s[order]
+        return side[k][order], s[order], ring[k][order]
 
     def describe(self, found):
         table = np.array(found)
@@ -397,19 +426,17 @@ class BladeScan:
         kind = CLASSES[1 + int(np.argmax(table[:, :n].sum(0)))]
         r, x, length, width, area, across = [float(v) for v in np.median(table[:, n:], 0)]
         across = across > 0.5
-        side, arc = self.visible(r)
+        side, arc, skin = self.visible(r)
         ring = self.rotor.outline(self.blade, r, 96)
         whole = float(np.linalg.norm(np.diff(np.vstack([ring, ring[:1]]), axis=0), axis=1).sum())
         half = float(np.linalg.norm(np.diff(ring[:49], axis=0), axis=1).sum())
         s = float(np.interp(x, side, arc)) % whole
         near = max(0.16, 0.07 * self.site.section(r)[0])
         place = 'leading' if abs(s - half) < near else 'trailing' if min(s, whole - s) < near else 'suction' if s < half else 'pressure'
-        flat, front = self.ring(r, 96)
-        k = int(np.argmin(np.abs(flat - x) - 0.02 * front))
-        view = math.degrees(math.atan2(self.view @ self.s, self.view @ self.rotor.n)) % 360.0
+        view = math.degrees(math.atan2(self.view @ self.s, self.view @ self.n)) % 360.0
         slant = abs(float(np.interp(x + 0.04, side, arc) - np.interp(x - 0.04, side, arc))) / 0.08       # 1 是正对着，越大越斜
         out = {'kind': kind, 'blade': self.blade, 'r': r, 'x': x, 'place': place, 'length': length, 'width': width, 'area': area, 'across': across,
-               'view': view, 'slant': slant, 'position': [float(v) for v in ring[k]], 'count': len(found),
+               'view': view, 'slant': slant, 'position': [float(np.interp(x, side, skin[:, k])) for k in range(3)], 'count': len(found),
                'confidence': float(np.max(table[:, :n].sum(0)) / max(1e-6, table[:, :n].sum()))}
         return finish_words(out, self.rules)
 

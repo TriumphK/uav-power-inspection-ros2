@@ -15,5 +15,7 @@ crack_along: {serious: 0.0, critical: 100.0}
 chance: 0.5
 cells: 2
 looks: 2
+# 抵近只拍两张，远处已经看到过了，一张上有就算
+close: {chance: 0.4, looks: 1}
 # 对叶片边缘时要有多大把握，不够就用上一张的
 align_sure: 0.25

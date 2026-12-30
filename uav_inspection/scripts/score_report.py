@@ -117,6 +117,10 @@ def score_blades(report, truth, site):
     if look:
         real, seen = [site.rotor(*angles) for angles in ((math.radians(truth['yaw']), math.radians(truth['azimuth'])), look['detail'][:2])]
         off = max(math.dist(real.at(b, site.radius), seen.at(b, site.radius)) for b in site.blades)
+        fixed = site.rotor(seen.yaw, seen.azimuth, {r['area']: r['detail'] for r in report['results'] if r['task'] == 'blade' and not r['item'] and len(r['detail']) == 4})
+        if fixed.offsets:
+            worst = max(math.dist(real.at(b, r)[:3], fixed.at(b, r)[:3]) for b in fixed.offsets for r in (site.root, 0.5 * site.radius, site.radius))
+            print(f'沿着叶片看过以后，{len(fixed.offsets)} 片叶片的位置最多差 {worst:.2f} m')
         print(f'停机角度：机头差 {math.degrees(math.remainder(seen.yaw - real.yaw, 2 * math.pi)):+.1f} 度，叶片差 {math.degrees(math.remainder(seen.azimuth - real.azimuth, 2 * math.pi)):+.1f} 度，叶尖最多差 {off:.2f} m')
     got = [r for r in report['results'] if r['task'] == 'blade' and r['item'] and r['level'] not in (NORMAL, UNKNOWN)]
     total = found = named = placed = graded = 0

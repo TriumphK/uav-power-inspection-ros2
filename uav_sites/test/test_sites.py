@@ -1,11 +1,13 @@
 import math
 import os
 
+import numpy as np
 import pytest
 import yaml
 
 from uav_sites import load_site
 from uav_sites.panels import PANELS, describe, differences
+from uav_sites.turbine import blade_offset
 
 CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
 
@@ -146,6 +148,25 @@ def test_turbine_legs(yaw, azimuth):
         for k in range(11):
             p = [rotor.at(b, legs[b][i].start + (legs[b][i].end - legs[b][i].start) * k / 10.0, legs[b][i].view, legs[b][i].distance) for b in s.blades]
             assert min(math.dist(p[0], p[1]), math.dist(p[0], p[2]), math.dist(p[1], p[2])) > 10.0
+
+
+def test_turbine_offset():
+    """叶片偏了一点：从几个方向各量一次，合起来就知道真的在哪里；只量过一个方向时别的方向说不准"""
+    s = site('wind_turbine.yaml')
+    guess, real = s.rotor(3.2, 1.1), s.rotor(3.2, 1.1, {'B': (0.3, -0.2, 0.012, 0.02)})
+    marks = []
+    for view in (135.0, 45.0, 315.0, 225.0):
+        right = guess.at('B', 0.0, view, 0.0, 1.0) - guess.at('B', 0.0)
+        a, b = [float((real.at('B', r) - guess.at('B', r)) @ right) for r in (10.0, 0.5 * s.radius)]
+        marks.append((view, b, (b - a) / (0.5 * s.radius - 10.0)))
+    fixed = s.rotor(3.2, 1.1, {'B': blade_offset(marks, 0.0)})
+    for r in (2.0, 20.0, 38.0):
+        assert math.dist(fixed.at('B', r), real.at('B', r)) < 0.02 and math.dist(fixed.at('A', r), guess.at('A', r)) < 1e-9
+    assert blade_offset(marks[:1], 45.0) is None and blade_offset(marks[:1], 315.0) is not None and blade_offset([], 0.0) is None
+    p = real.at('B', 12.0, 30.0, 1.5)
+    assert math.dist(real.place('B', real.local('B', p)), p) < 1e-9
+    o, b, n, k = real.line('B')
+    assert abs(b @ n) < 1e-9 and np.allclose(np.cross(b, n), k)
 
 
 def test_turbine_behind_tower():

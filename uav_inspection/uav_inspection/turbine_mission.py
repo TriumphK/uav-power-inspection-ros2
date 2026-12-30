@@ -11,7 +11,7 @@ from uav_inspection.mission import FLYING, NAN, Mission
 from uav_interfaces.msg import InspectionResult
 from uav_perception import blade
 from uav_perception.thermal import NORMAL, UNKNOWN
-from uav_sites.turbine import view_name
+from uav_sites.turbine import blade_offset, view_name
 
 
 class Spot:
@@ -22,7 +22,14 @@ class Spot:
         self.close = None               # 抵近看的 (InspectionResult, 缺陷)，没有找到缺陷时后面是 None
 
     def same(self, found):
-        return any(f['blade'] == found['blade'] and math.dist(f['position'], found['position']) < 0.30 + 0.5 * max(f['length'], found['length']) for f in self.found)
+        """沿着叶片、绕着叶片都挨得上才是同一处。长长的一条不能把旁边的也算进来"""
+        def size(f):
+            return (f['width'], f['length']) if f['across'] else (f['length'], f['width'])
+
+        def near(f):
+            along, around = [0.30 + 0.5 * max(a, b) for a, b in zip(size(f), size(found))]
+            return abs(f['local'][0] - found['local'][0]) < along and math.dist(f['local'][1:], found['local'][1:]) < around
+        return any(f['blade'] == found['blade'] and near(f) for f in self.found)
 
 
 class TurbineMission(Mission):
@@ -30,6 +37,7 @@ class TurbineMission(Mission):
         编队看风机叶片：一架先到机头正前方看一眼，算出叶片停在哪个角度；再一架一片，沿着叶片来回飞，一边飞一边看
         ---叶片停在哪里，风机自己报的只是大概数。没有看准之前，叶轮扫过的那一整片都不许进；看准了再换一张障碍物地图
         ---每片叶片从四个斜角各看一遍，前后缘和两个面都看得到。几架同时飞同一段，互相差 120 度，离得最远
+        ---沿着叶片一路对边，叶片在哪里就从差半米变成差几厘米，抵近的时候用量准了的
         ---看到有问题的再抵近看一遍。四架、五架时多出来的专门负责抵近，和扫描同时进行；不然扫完以后各看各的
     """
 
@@ -41,6 +49,7 @@ class TurbineMission(Mission):
         self.rules = self.load_rules('blade')
         self.rotor = self.world = None
         self.legs = {}                  # 叶片 -> 四段怎么飞
+        self.offsets = {}               # 叶片 -> 每一段量出来它偏了多少
         self.spots = []
         self.jobs = queue.Queue()
         self.map_pub = node.create_publisher(String, '/site/map', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -130,12 +139,14 @@ class TurbineMission(Mission):
         low, high = min(leg.start, leg.end), max(leg.start, leg.end)
         seen = [tuple(float(v) for v in k.split()) for k in response.seen] if response else []
         leg.missed[:] = holes(seen, *self.site.reach())
+        if response and len(response.offset) == 3:
+            self.offsets.setdefault(name, []).append(tuple(response.offset))
         self.say(f'uav{uav} 从 {leg.view:.0f} 度看完叶片 {name} 的 {low:.1f} 到 {high:.1f} m')
         for r in response.results if response else ():
             self.add(r, at_once)
 
     def add(self, result, at_once):
-        found = blade.unpack(result, self.rules)
+        found = self.unpack(result, self.rotor)
         with self.lock:
             spot = next((s for s in self.spots if s.same(found)), None)
             if spot:
@@ -147,6 +158,17 @@ class TurbineMission(Mission):
         self.say(f'叶片 {result.area} {result.text}')
         if at_once and self.close_look:
             self.jobs.put(spot)
+
+    def unpack(self, result, rotor):
+        """local 是在叶片上的位置：叶片在哪里量准以后，空间里的位置会挪，叶片上的不会"""
+        found = blade.unpack(result, self.rules)
+        found['local'] = rotor.local(found['blade'], found['position'])
+        return found
+
+    def better(self, name, view):
+        """叶片在哪里量准了的 Rotor；view 这个方向还没有量过就用原来的"""
+        offset = blade_offset(self.offsets.get(name, ()), view)
+        return self.site.rotor(self.rotor.yaw, self.rotor.azimuth, {name: offset}) if offset else self.rotor
 
     # ---------- 抵近 ----------
     def share_spots(self):
@@ -177,14 +199,17 @@ class TurbineMission(Mission):
                     self.jobs.task_done()
 
     def stand(self, spot):
-        """抵近看站在哪里：前缘的缺陷绕过了边，从正前方看两边都看得到；别的从看得最正的方向"""
+        """抵近看站在哪里：前缘的缺陷绕过了边，从正前方看两边都看得到；别的从看得最正的方向。返回 (位置, 朝向, 云台, Rotor)"""
         best = min(spot.found, key=lambda f: f['slant'])
         view = 0.0 if best['place'] == 'leading' else best['view']
         for extra in (0.0, 1.0, 2.0, 3.5):
             for turn in (0.0, -15.0, 15.0, -30.0, 30.0):
-                p, yaw, pitch = self.site.view_of(self.rotor, best['blade'], best['r'], view + turn, self.site.closeup + extra)
+                rotor = self.better(best['blade'], view + turn)
+                r, front, along = best['local']
+                side = front * math.sin(math.radians(view + turn)) - along * math.cos(math.radians(view + turn))
+                p, yaw, pitch = self.site.view_of(rotor, best['blade'], r, view + turn, self.site.closeup + extra, side)
                 if self.world.margin(p) > 0.85:
-                    return p, yaw, pitch
+                    return p, yaw, pitch, rotor
         return None
 
     def look_close(self, uav, spots):
@@ -195,15 +220,15 @@ class TurbineMission(Mission):
         self.say(f'uav{uav} 抵近看 {"、".join(s.results[0].item for s, _ in places)}')
 
         def act(i):
-            spot, (_, _, pitch) = places[i]
+            spot, (_, _, pitch, rotor) = places[i]
             name = spot.found[0]['blade']
-            results = self.look(uav, name, [name], ['blade'], close=True, pitch=pitch, state=[self.rotor.yaw, self.rotor.azimuth])
+            results = self.look(uav, name, [name], ['blade'], close=True, pitch=pitch, state=[rotor.yaw, rotor.azimuth, *rotor.offsets.get(name, ())])
             if any(r.level == UNKNOWN for r in results):
                 return              # 没有看清，用远处看的结果
-            near = [(r, blade.unpack(r, self.rules)) for r in results]
+            near = [(r, self.unpack(r, rotor)) for r in results]
             near = [k for k in near if spot.same(k[1])]
             spot.close = max(near, key=lambda k: k[1]['area']) if near else (None, None)
-        self.tour(uav, [(p, yaw) for _, (p, yaw, _) in places], act)
+        self.tour(uav, [(p, yaw) for _, (p, yaw, _, _) in places], act)
 
     # ---------- 收尾 ----------
     def wrap_up(self):
@@ -213,11 +238,16 @@ class TurbineMission(Mission):
             if spot.close is None:          # 没有抵近看
                 result = best
                 result.level, result.text = far['level'], far['text']
+                p = self.better(far['blade'], far['view']).place(far['blade'], far['local'])
+                result.position.x, result.position.y, result.position.z = [float(v) for v in p]
             elif spot.close[0] is None:     # 抵近看没有找到：远处看错了
                 result = best
                 result.level, result.close, result.text = NORMAL, True, f'抵近看没有问题（远处看是：{far["text"]}）'
             else:
                 result, close = spot.close
+                if far['length'] > 1.5 and close['kind'] == far['kind']:        # 抵近一张图装不下，大小用远处量的
+                    close = blade.finish_words(dict(close, **{k: far[k] for k in ('r', 'length', 'width', 'area', 'across')}), self.rules)
+                    result.detail, result.value = [float(v) for v in blade.pack(close)], 100.0 * far['length'] if far['kind'] == 'crack' else far['area']
                 result.level, result.text = close['level'], close['text']
                 if close['kind'] != far['kind'] or close['level'] != far['level']:
                     result.text += f'（远处看是：{far["text"]}）'
@@ -232,6 +262,7 @@ class TurbineMission(Mission):
                                  text=(f'没看到的：{"，".join(gaps)}' if gaps else '四个方向从叶根到叶尖都看了') + (f'，{count} 处有问题单独列出' if count else '，没有看到问题'))
             r.header.stamp = self.node.get_clock().now().to_msg()
             r.position.x, r.position.y, r.position.z = NAN, NAN, NAN
+            r.detail = [float(v) for v in self.better(b, 0.0).offsets.get(b, ())]
             self.conclude(r, quiet=True)
         angles = '，'.join(f'叶片 {b} 停在 {math.degrees(self.rotor.angle(b)) % 360.0:.0f} 度' for b in self.site.blades)
         self.summary = [f'机头朝 {math.degrees(self.rotor.yaw) % 360.0:.0f} 度，{angles}（站在机头前面看，从正上方顺时针）。']

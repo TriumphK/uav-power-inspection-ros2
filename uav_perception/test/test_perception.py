@@ -348,11 +348,8 @@ def test_blade_rules():
 
 def blade_frames(s, rotor, name, view, picture, first, distance, places, rng):
     """把画好的一条叶片（竖着，第一行离轮毂中心 first 米，1 cm 一个像素）立在叶片那里，沿着叶片拍几张"""
-    b, _ = rotor.axes(name)
-    v = rotor.at(name, 0.0, view, 1.0) - rotor.hub
-    t = np.cross(b, -v)
     h, w = [k / 100.0 for k in picture.shape[:2]]
-    corners = [rotor.hub + r * b + x * t for r, x in ((first, -0.5 * w), (first, 0.5 * w), (first + h, 0.5 * w), (first + h, -0.5 * w))]
+    corners = [rotor.at(name, r, view, 0.0, x) for r, x in ((first, -0.5 * w), (first, 0.5 * w), (first + h, 0.5 * w), (first + h, -0.5 * w))]
     yaw, pitch = rotor.look(name, view)
     out = []
     for r in places:
@@ -416,6 +413,52 @@ def test_blade_scan():
         crack, patch = [blade.unpack(message(by[k]), inspector.rules('blade')) for k in ('crack', 'erosion')]
         assert crack['r'] == pytest.approx(21.0, abs=0.25) and crack['length'] == pytest.approx(0.47, abs=0.14) and crack['across']
         assert patch['r'] == pytest.approx(24.5, abs=0.25) and 300.0 < patch['area'] < 1300.0
+
+
+def test_blade_offset():
+    """叶片不在算出来的地方：沿着飞一趟，偏多少量得出来；量准以后再看，只在附近找边也对得上"""
+    s = site('wind_turbine')
+    guess, real = s.rotor(3.2, 1.1), s.rotor(3.2, 1.1, {'B': (0.25, -0.2, 0.010, 0.012)})
+    rng = np.random.default_rng(4)
+    rules = Inspector(s, SHARE).rules('blade')
+
+    def clean(strip):
+        out = np.zeros((5, strip.shape[0] // 4, 96), np.float32)
+        out[0] = 1.0
+        return out
+    scan = blade.BladeScan(s, real, 'B', None, rules)
+    scan.view = real.at('B', 0.0, 45.0, 1.0) - real.at('B', 0.0)
+    scan.t = real.at('B', 0.0, 45.0, 0.0, 1.0) - real.at('B', 0.0)
+    picture = blade_picture(scan, 12.0, 30.0, rng)[0]
+    frames = blade_frames(s, real, 'B', 45.0, picture, 12.0, 9.0, np.arange(14.0, 28.1, 0.7), rng)
+    right = guess.at('B', 0.0, 45.0, 0.0, 1.0) - guess.at('B', 0.0)
+    for rotor, known in ((guess, False), (s.rotor(3.2, 1.1, {'B': (0.25, -0.2, 0.010, 0.012)}), True)):
+        scan = blade.BladeScan(s, rotor, 'B', clean, rules)
+        assert scan.known == known
+        for f in frames:
+            assert scan.add(f) > 2.0
+        view, middle, slope = scan.offset()
+        assert abs(math.remainder(view - 45.0, 360.0)) < 3.0
+        for r in (14.0, 28.0):
+            want = 0.0 if known else float((real.at('B', r) - guess.at('B', r)) @ right)
+            assert middle + slope * (r - 0.5 * s.radius) == pytest.approx(want, abs=0.08)      # 相机的位置、朝向本来就有几厘米的误差
+    assert blade.BladeScan(s, guess, 'B', clean, rules).offset() is None
+
+
+def test_known_marks():
+    """落在编号、接闪器里面的不算缺陷，伸到外面的算"""
+    s = site('wind_turbine')
+    rotor = s.rotor()
+    scan = blade.BladeScan(s, rotor, 'A', None, {})
+
+    def one(r, x, length, width, across=False, side=1.0):
+        chord, thickness, ec, et = rotor.frame('A', r)
+        p = rotor.at('A', r) + chord * ((s.profile(r, 4)[2] - x) * ec + side * 0.4 * thickness * et)
+        assert rotor.chordwise('A', p) == pytest.approx(x, abs=1e-6)
+        return {'r': r, 'length': length, 'width': width, 'across': across, 'position': p}
+    assert scan.is_mark(one(9.2, 0.42, 1.0, 0.1)) and scan.is_mark(one(9.3, 0.50, 0.4, 0.3, side=-1.0)) and scan.is_mark(one(37.55, 0.5, 0.1, 0.08))
+    assert not scan.is_mark(one(9.2, 0.42, 1.8, 0.1)) and not scan.is_mark(one(12.0, 0.42, 0.5, 0.1)) and not scan.is_mark(one(9.2, 0.98, 0.5, 0.1))
+    assert scan.is_mark(one(9.6, 0.42, 0.9, 0.1, across=True)) and not scan.is_mark(one(9.6, 0.42, 0.9, 0.1))
 
 
 def message(finding):

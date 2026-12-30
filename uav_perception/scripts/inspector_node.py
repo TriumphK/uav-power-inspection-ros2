@@ -347,6 +347,8 @@ class InspectorNode(Node):
         self.job = None
         start = time.perf_counter()
         findings, response.seen = self.inspector.finish_scan(job.scan)
+        if request.task == 'blade':
+            response.offset = [float(v) for v in job.scan.offset() or ()]
         spent = job.spent + time.perf_counter() - start
         stamp = self.newest() or 0.0
         for f in findings:

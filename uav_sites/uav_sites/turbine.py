@@ -52,10 +52,13 @@ class Rotor:
     """
         停下来的叶轮：机头朝哪边、叶片停在哪个角度定了，每片叶片在哪里就定了
         ---yaw 是机头的朝向 rad；azimuth 是第一片叶片停在哪里 rad，站在机头前面看，从正上方顺时针转
+        ---offsets 是沿着叶片看过以后量出来的偏差，见 blade_offset：叶片 -> 四个数
     """
 
-    def __init__(self, site, yaw, azimuth):
+    def __init__(self, site, yaw, azimuth, offsets=None):
         self.site = site
+        self.offsets = dict(offsets or {})
+        self.lines = {}
         self.yaw, self.azimuth = float(yaw), float(azimuth)
         t = site.tilt
         self.n = np.array([math.cos(t) * math.cos(yaw), math.cos(t) * math.sin(yaw), math.sin(t)])     # 主轴，朝前
@@ -66,39 +69,89 @@ class Rotor:
     def angle(self, blade):
         return self.azimuth + 2.0 * math.pi * site_index(self.site, blade) / 3.0
 
+    def line(self, blade):
+        """叶片的中心线：(从哪里开始, 往哪边 b, 机头前方 n, 转动时往哪边走 s)，三个方向互相垂直"""
+        if blade not in self.lines:
+            a, o, n = self.angle(blade), self.hub, self.n
+            b, s = math.cos(a) * self.w + math.sin(a) * self.q, -math.sin(a) * self.w + math.cos(a) * self.q
+            if blade in self.offsets:
+                front, side, front_slope, side_slope = self.offsets[blade]
+                half = 0.5 * self.site.radius
+                middle = o + half * b + front * n + side * s
+                b = unit(b + front_slope * n + side_slope * s)
+                n = unit(n - (n @ b) * b)
+                o, s = middle - half * b, np.cross(b, n)
+            self.lines[blade] = (o, b, n, s)
+        return self.lines[blade]
+
     def axes(self, blade):
         """叶片的方向 b，和转动时往哪边走 s"""
-        a = self.angle(blade)
-        return math.cos(a) * self.w + math.sin(a) * self.q, -math.sin(a) * self.w + math.cos(a) * self.q
+        _, b, _, s = self.line(blade)
+        return b, s
 
-    def at(self, blade, r, view=0.0, distance=0.0):
-        """离轮毂中心 r 远的那一段叶片，从 view（度）那个方向、隔 distance 远的一点"""
-        b, s = self.axes(blade)
+    def at(self, blade, r, view=0.0, distance=0.0, side=0.0):
+        """离轮毂中心 r 远的那一段叶片，从 view（度）那个方向、隔 distance 远的一点。side 是再往画面右边挪多少"""
+        o, b, n, s = self.line(blade)
         v = math.radians(view)
-        return self.hub + r * b + distance * (math.cos(v) * self.n + math.sin(v) * s)
+        return o + r * b + distance * (math.cos(v) * n + math.sin(v) * s) + side * (math.sin(v) * n - math.cos(v) * s)
+
+    def local(self, blade, p):
+        """空间里的一点换成叶片上的：(离轮毂中心多远, 往机头前方多少, 往转动方向多少)"""
+        o, b, n, s = self.line(blade)
+        d = np.asarray(p, float) - o
+        return float(d @ b), float(d @ n), float(d @ s)
+
+    def place(self, blade, local):
+        """local 反过来"""
+        o, b, n, s = self.line(blade)
+        return o + local[0] * b + local[1] * n + local[2] * s
+
+    def chordwise(self, blade, p):
+        """离前缘多远，弦长的几分之几"""
+        r, front, along = self.local(blade, p)
+        chord, _, ec, _ = self.frame(blade, r)
+        _, _, n, s = self.line(blade)
+        return self.site.profile(r, 4)[2] - float((front * n + along * s) @ ec) / chord
 
     def look(self, blade, view):
         """从 view 方向正对着叶片：机头朝哪边，云台往下多少 rad"""
-        d = self.at(blade, 0.0, view, 1.0) - self.hub
+        d = self.at(blade, 0.0, view, 1.0) - self.at(blade, 0.0)
         return math.atan2(-d[1], -d[0]), math.asin(max(-1.0, min(1.0, d[2])))
 
     def frame(self, blade, r):
         """r 处的翼型：弦长、相对厚度，弦的方向（朝前缘），厚度的方向（朝背风面）"""
         chord, thickness, twist = self.site.section(r)
-        b, s = self.axes(blade)
+        _, _, n, s = self.line(blade)
         p = self.site.feather + twist
-        return chord, thickness, math.cos(p) * s + math.sin(p) * self.n, math.sin(p) * s - math.cos(p) * self.n
+        return chord, thickness, math.cos(p) * s + math.sin(p) * n, math.sin(p) * s - math.cos(p) * n
 
     def outline(self, blade, r, points=24):
         """r 处的一圈，(points, 3)。从后缘经过背风面到前缘，再经过迎风面回来"""
         chord, thickness, ec, et = self.frame(blade, r)
-        b, _ = self.axes(blade)
         x, y, pivot = self.site.profile(r, points)
-        return self.hub + r * b + chord * ((pivot - x)[:, None] * ec + y[:, None] * et)
+        return self.at(blade, r) + chord * ((pivot - x)[:, None] * ec + y[:, None] * et)
 
 
 def site_index(site, blade):
     return site.blades.index(blade)
+
+
+def blade_offset(marks, view):
+    """
+        从几个方向沿着叶片看过以后，叶片真正在哪里就准了：停机角度只看了一眼，叶尖会差半米，沿着叶片一路对边能准到几厘米
+        ---marks 是每一趟量出来的 (从哪个方向看的 度, 叶片中间那一点在画面上偏了多少 m, 沿着叶片每走 1 m 再偏多少)
+        ---一趟只知道横着偏多少，前后偏多少要换个方向才知道。返回 Rotor 要的四个数；view 那个方向上还说不准就返回 None
+    """
+    def across(v):
+        return np.array([math.sin(math.radians(v)), -math.cos(math.radians(v))])       # 画面往右，用 n、s 表示
+    if not marks:
+        return None
+    a = np.array([across(m[0]) for m in marks])
+    inverse = np.linalg.inv(a.T @ a + 0.02 * np.eye(2))
+    if across(view) @ inverse @ across(view) > 2.0:
+        return None
+    middle, slope = [inverse @ a.T @ np.array([m[k] for m in marks]) for k in (1, 2)]
+    return tuple(float(v) for v in (*middle, *slope))
 
 
 class TurbineSite:
@@ -129,6 +182,7 @@ class TurbineSite:
         self.root = float(blade['root'])                # 轮毂中心到叶根
         self.feather = math.radians(float(blade['feather']))
         self.sections = np.array(blade['sections'], float)
+        self.marks = [(m['name'], float(m['r']), float(m['x']), *[float(v) for v in m['size']]) for m in blade.get('marks', [])]    # 本来就有的编号、接闪器
         self.scada = {k: math.radians(float(v)) for k, v in data['scada'].items()}
         self.distance = float(data['distance'])
         self.closeup = float(data['closeup'])
@@ -153,9 +207,9 @@ class TurbineSite:
         y = (round_part * circle + (1.0 - round_part) * wing) * np.where(t < math.pi, 1.0, -1.0)
         return x, y, 0.30 + 0.20 * round_part
 
-    def rotor(self, yaw=None, azimuth=None):
+    def rotor(self, yaw=None, azimuth=None, offsets=None):
         """不给角度就用风机自己报的大概数"""
-        return Rotor(self, self.scada['yaw'] if yaw is None else yaw, self.scada['azimuth'] if azimuth is None else azimuth)
+        return Rotor(self, self.scada['yaw'] if yaw is None else yaw, self.scada['azimuth'] if azimuth is None else azimuth, offsets)
 
     def titles(self):
         out = {'rotor': '叶轮', 'tower': '塔筒'}
@@ -220,10 +274,10 @@ class TurbineSite:
         behind = 90.0 < view < 270.0
         return [(toward_side * d, e) for d, e in ((0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (20.0, 1.0), (30.0, 1.0), (35.0, 2.0))] if behind else [(0.0, 0.0)]
 
-    def view_of(self, rotor, blade, r, view, distance):
-        """抵近看叶片上的一处"""
+    def view_of(self, rotor, blade, r, view, distance, side=0.0):
+        """抵近看叶片上的一处。side 是这一处在画面上偏离叶片中心线多少，跟着挪过去；最多挪 0.9 m，中心线还要留在画面里"""
         yaw, pitch = rotor.look(blade, view)
-        return [float(v) for v in rotor.at(blade, r, view, distance)], yaw, pitch
+        return [float(v) for v in rotor.at(blade, r, view, distance, max(-0.9, min(0.9, side)))], yaw, pitch
 
     def fleet_params(self):
         return {'spacing': 6.0, 'height': self.hub_height, 'shift_speed': 2.5}

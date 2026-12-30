@@ -1,3 +1,4 @@
+import math
 import os
 import queue
 import threading
@@ -247,7 +248,7 @@ def turbine():
     m = bare(TurbineMission, 'wind_turbine', [1, 2, 3])
     m.rules = m.load_rules('blade')
     m.speed, m.close_look, m.titles, m.spots, m.jobs = 2.0, True, m.site.titles(), [], queue.Queue()
-    m.rotor = m.site.rotor(3.2, 1.1)
+    m.rotor, m.offsets = m.site.rotor(3.2, 1.1), {}
     m.world = m.site.map(m.rotor)
     m.legs = {b: m.site.legs(m.rotor, b, m.world) for b in m.site.blades}
     at_pads(m)
@@ -277,6 +278,21 @@ def test_turbine_same_spot(turbine):
     assert set(whole) == {'A', 'B', 'C'} and all(r.level == NORMAL for r in whole.values())
 
 
+def test_turbine_long(turbine):
+    """长长的一条油污不能把旁边的腐蚀算进去；抵近一张图装不下，大小用远处量的"""
+    m = turbine
+    p = [[float(v) for v in m.rotor.at('C', r, 45.0, d)] for r, d in ((7.0, 0.0), (8.0, 1.2), (7.3, 0.1))]
+    m.add(blade_result('C', 7.0, 'oil', 2, length=3.0, area=6000.0, position=p[0]), False)
+    m.add(blade_result('C', 8.0, 'erosion', 2, position=p[1]), False)
+    m.add(blade_result('C', 7.3, 'oil', 2, view=135.0, length=2.6, area=5000.0, position=p[2]), False)
+    assert [len(s.found) for s in m.spots] == [2, 1]
+    near = blade_result('C', 7.1, 'oil', 2, length=1.8, area=3500.0, position=p[0], close=True)
+    m.spots[0].close = (near, m.unpack(near, m.rotor))
+    m.wrap_up()
+    r = next(r for r in m.results if r.kind == 'oil')
+    assert r.close and r.value == 6000.0 and '300 x' in r.text and r.detail[3] == 3.0
+
+
 def test_turbine_missed(turbine):
     """没看到的那一截要写出来"""
     turbine.legs['C'][1].missed[:] = [(10.0, 14.5)]
@@ -292,6 +308,27 @@ def test_turbine_pair_up(turbine):
     assert sorted(turbine.pair_up([1, 2], ['C'])) == ['C']
 
 
+def test_turbine_better(turbine):
+    """看过几趟以后叶片在哪里量准了：抵近看站的地方跟着挪，同一处还认得出来"""
+    m = turbine
+    real = m.site.rotor(3.2, 1.1, {'A': (0.3, -0.25, 0.01, -0.012)})
+    p = [float(v) for v in m.rotor.at('A', 30.0, 45.0, 0.1)]
+    m.add(blade_result('A', 30.0, position=p), False)
+    assert m.stand(m.spots[0])[3] is m.rotor            # 还没有量过
+    for view in (135.0, 45.0):
+        t = m.rotor.at('A', 0.0, view, 0.0, 1.0) - m.rotor.at('A', 0.0)
+        off = [float((real.at('A', r) - m.rotor.at('A', r)) @ t) for r in (10.0, 30.0)]
+        m.offsets.setdefault('A', []).append((view, off[0] + (off[1] - off[0]) * (0.5 * m.site.radius - 10.0) / 20.0, (off[1] - off[0]) / 20.0))
+    where, _, _, rotor = m.stand(m.spots[0])
+    assert math.dist(rotor.at('A', 38.0), real.at('A', 38.0)) < 0.03 < 0.5 < math.dist(m.rotor.at('A', 38.0), real.at('A', 38.0))
+    assert math.dist(where, real.at('A', 30.0)) == pytest.approx(m.site.closeup, abs=0.15)
+    seen = blade_result('A', 30.0, position=[float(v) for v in real.at('A', 30.0, 45.0, 0.1)], close=True)
+    assert m.spots[0].same(m.unpack(seen, rotor))
+    m.wrap_up()
+    r = next(r for r in m.results if r.item == 'A-30.0')        # 没有抵近看，位置也用量准了的
+    assert math.dist((r.position.x, r.position.y, r.position.z), real.at('A', 30.0, 45.0, 0.1)) < 0.03
+
+
 def test_turbine_stand(turbine):
     """抵近看站的地方离叶片、塔筒够远"""
     m = turbine
@@ -299,8 +336,7 @@ def test_turbine_stand(turbine):
         for r in (5.0, 15.0, 30.0, 37.0):
             for place, view in ((0, 45.0), (1, 225.0), (2, 135.0), (3, 315.0)):
                 spot = blade_result(b, r, place=place, view=view, position=tuple(float(v) for v in m.rotor.at(b, r)))
-                from uav_perception.blade import unpack
-                where = m.stand(Spot(spot, unpack(spot, m.rules)))
+                where = m.stand(Spot(spot, m.unpack(spot, m.rotor)))
                 assert where is not None and m.world.margin(where[0]) > 0.85
 
 
