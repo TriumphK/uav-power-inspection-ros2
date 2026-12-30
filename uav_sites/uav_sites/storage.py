@@ -134,8 +134,14 @@ class StorageSite:
         if u.kind == 'skid':
             z0 = float(self.data['skids']['base'])
             return [([u.x + float(p['center'][0]), u.y + float(p['center'][1]), z0 + float(p['center'][2])], [float(v) for v in p['size']]) for p in self.data['skids']['parts'].values()]
-        long, wide, tall = self.size
-        return [([u.x, u.y, self.base + 0.5 * tall], [long, wide, tall])]
+        (long, wide, tall), c = self.size, self.data['cabin']['cooling']
+        deep, high = float(c['deep']), float(c['height'])
+        return [([u.x, u.y, self.base + 0.5 * tall], [long, wide, tall]),
+                ([u.x + 0.5 * (long + deep), u.y, self.base + float(c['bottom']) + 0.5 * high], [deep, float(c['width']), high])]
+
+    def around(self, name, reach=26.0):
+        """这个舱和旁边几个舱的长方体。旁边的也一起拿来对准：只看一个舱，顺着它挪一扇门那么远也像是对上了"""
+        return [s for k in self.near(name, reach) for s in self.solids(k)]
 
     def middle(self, name):
         u = self.units[name]

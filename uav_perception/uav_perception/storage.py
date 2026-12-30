@@ -1,9 +1,10 @@
+import copy
 import math
 
 import cv2
 import numpy as np
 
-from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS, UNKNOWN, hottest, judge_surface
+from uav_perception.thermal import NORMAL, NOTICE, SERIOUS, UNKNOWN, hottest, judge_surface
 
 """
     看储能站：舱体外面测温、舱门关没关好、有没有冒烟
@@ -19,67 +20,180 @@ CELLS = (32, 24)                # 分成几格
 
 
 # ---------- 对准 ----------
-def outline(solids, eye):
-    """几个长方体朝着 eye 的那几面的边：[(a, b)]"""
-    out, eye = [], np.asarray(eye, float)
-    for center, size in solids:
-        c, h = np.asarray(center, float), 0.5 * np.asarray(size, float)
-        open_ = [[(eye[k] - c[k]) * s > h[k] for s in (-1.0, 1.0)] for k in range(3)]       # 每一面朝不朝着 eye
+def outline(solids, eye, step=0.3):
+    """
+        几个长方体从 eye 看得到的边，切成一小段一小段。返回 (每一小段的中点 (n, 3), 方向 (n, 3), 是第几条边 (n,))
+        ---一条边两边的面只要有一面朝着 eye，这条边就看得到；被别的长方体挡住的那几小段去掉
+    """
+    eye = np.asarray(eye, float)
+    centers, halves = np.array([s[0] for s in solids], float).reshape(-1, 3), 0.5 * np.array([s[1] for s in solids], float).reshape(-1, 3)
+    points, along, which, own, count = [], [], [], [], 0
+    for i, (c, h) in enumerate(zip(centers, halves)):
         for k in range(3):
-            i, j = (k + 1) % 3, (k + 2) % 3
-            for a in (0, 1):
-                for b in (0, 1):
-                    if open_[i][a] or open_[j][b]:
-                        p, q = np.zeros(3), np.zeros(3)
-                        p[k], q[k] = -h[k], h[k]
-                        p[i] = q[i] = (2 * a - 1) * h[i]
-                        p[j] = q[j] = (2 * b - 1) * h[j]
-                        out.append((c + p, c + q))
+            a, b = (k + 1) % 3, (k + 2) % 3
+            for s in (-1.0, 1.0):
+                for t in (-1.0, 1.0):
+                    if (eye[a] - c[a]) * s <= h[a] and (eye[b] - c[b]) * t <= h[b]:
+                        continue
+                    n = max(2, int(round(2.0 * h[k] / step)))
+                    p, d = np.repeat(c[None], n, 0), np.zeros((n, 3))
+                    p[:, k] += (2.0 * (np.arange(n) + 0.5) / n - 1.0) * h[k]
+                    p[:, a] += s * h[a]
+                    p[:, b] += t * h[b]
+                    d[:, k] = 1.0
+                    points.append(p)
+                    along.append(d)
+                    which += [count] * n
+                    own += [i] * n
+                    count += 1
+    if not points:
+        return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0, int)
+    points, along, which, own = np.concatenate(points), np.concatenate(along), np.array(which), np.array(own)
+    # 视线穿过哪些长方体
+    d = points - eye
+    d = np.where(np.abs(d) < 1e-9, 1e-9, d)[:, None]
+    p, q = (centers - halves - eye)[None] / d, (centers + halves - eye)[None] / d
+    into, out = np.maximum(np.minimum(p, q).max(2), 0.0), np.minimum(np.maximum(p, q).min(2), 1.0)
+    through = into < out - 1e-6
+    through[np.arange(len(points)), own] = False
+    keep = ~through.any(1)
+    return points[keep], along[keep], which[keep]
+
+
+def on_image(camera, points, along):
+    """小段在图上的位置，和它在图上的法线方向"""
+    uv, depth = camera.project(points)
+    ahead, _ = camera.project(points + 0.05 * along)
+    d = ahead - uv
+    long = np.linalg.norm(d, axis=1, keepdims=True)
+    return uv, depth, np.stack([-d[:, 1], d[:, 0]], 1) / np.maximum(long, 1e-6)
+
+
+# 定位、姿态一般差多少：位置 m，绕三个轴 rad。朝向差得最多
+USUAL = np.array([0.25, 0.25, 0.25, 0.017, 0.017, 0.045])
+
+
+def changed(camera, x):
+    """x 是 (往东、往北、往上挪几米, 绕东、北、上三个轴转几 rad)"""
+    out = copy.copy(camera)
+    out.t = camera.t + np.asarray(x[:3], float)
+    out.r = cv2.Rodrigues(np.asarray(x[3:], float).reshape(3, 1))[0] @ camera.r
     return out
 
 
-def align(image, camera, segments, reach=0.9):
+def align(image, camera, solids, reach=0.9):
     """
-        挪一挪画面，让舱的边正好落在图上颜色变得最快的地方
-        ---每条边各算各的平均再加起来：门缝、路上的线只能碰巧对上一两条，几条边一起对上的只有真的位置
-        ---reach 是最多差多少 m。返回 (往右几个像素, 往下几个像素, 有多大把握)
+        定位、姿态会差一点，拿舱的边来改正。返回 (改正以后的相机, 对得有多好 0 到 1)
+        ---先当成画面整个挪了一点，粗找几个差不多的位置：门缝、路上的线会碰巧对上几条边，所以不止一个
+        ---每个位置再细调：一小段一小段地往两边找最近的边，解出相机该挪多少、转多少，来回几次
+        ---最后看哪一个位置上每条边都落在实处。碰巧对上的，总有一两条边是空的
     """
-    ends, depth = camera.project([p for s in segments for p in s])
-    if not len(segments) or (depth < 1.0).any():
-        return 0.0, 0.0, 0.0
-    ends, span = ends.reshape(-1, 2, 2), reach * camera.fx / float(depth.mean())
+    points, along, which = outline(solids, camera.t)
+    uv, depth = camera.project(points)
+    near = (depth > 1.0) & (uv[:, 0] > -60) & (uv[:, 1] > -60) & (uv[:, 0] < camera.width + 60) & (uv[:, 1] < camera.height + 60)
+    points, along, which = points[near], along[near], which[near]
+    if len(points) < 12:
+        return camera, 0.0
     gray = cv2.GaussianBlur(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (0, 0), 1.0).astype(np.float32)
-    du = dv = 0.0
-    for scale, look in ((0.5, span), (1.0, 3.0)):               # 先缩小一半粗找，再细找
-        picture = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1.0 else gray
-        h, w = picture.shape
-        gx, gy = cv2.Scharr(picture, cv2.CV_32F, 1, 0) / 32.0, cv2.Scharr(picture, cv2.CV_32F, 0, 1) / 32.0
-        n = int(math.ceil(look * scale))
-        y, x = np.mgrid[-n:n + 1, -n:n + 1]
-        total, count = np.zeros(x.shape, np.float32), np.zeros(x.shape, np.float32)
-        for a, b in (ends + (du, dv)) * scale:
-            d = b - a
-            long = float(np.linalg.norm(d))
-            if long < 8.0:
+    slopes = cv2.Scharr(gray, cv2.CV_32F, 1, 0) / 32.0, cv2.Scharr(gray, cv2.CV_32F, 0, 1) / 32.0
+    best, score = camera, 0.0
+    ahead = camera.r[:, 2]
+    for nearer in (0.0, 0.35, -0.35):                   # 都对不好的话，再从往前、往后挪一点的地方开始
+        for du, dv in shifts(gray, changed(camera, np.concatenate([nearer * ahead, np.zeros(3)])), points, along, which, reach):
+            x = fine(slopes, camera, np.concatenate([nearer * ahead, camera.r @ [dv / camera.fy, -du / camera.fx, 0.0]]), points, along)
+            if x is None:
                 continue
-            m = max(6, int(long / 4.0))
-            t = (np.arange(m) + 0.5) / m
-            u, v = a[0] + t * d[0], a[1] + t * d[1]
-            side = np.array([-d[1], d[0]]) / long
-            cu, cv = np.round(u).astype(int)[:, None] + x.reshape(1, -1), np.round(v).astype(int)[:, None] + y.reshape(1, -1)
-            ok = (cu >= 1) & (cv >= 1) & (cu < w - 1) & (cv < h - 1)
-            k = np.clip(cv, 0, h - 1) * w + np.clip(cu, 0, w - 1)
-            edge = np.minimum(np.abs(gx.reshape(-1)[k] * side[0] + gy.reshape(-1)[k] * side[1]), 14.0) * ok       # 特别亮的边也只算这么多
-            seen = ok.sum(0)
-            total += np.where(seen >= 0.5 * m, edge.sum(0) / np.maximum(seen, 1), 0.0).reshape(x.shape)
-            count += (seen >= 0.5 * m).reshape(x.shape)
-        if count.max() < 3:
-            return 0.0, 0.0, 0.0
-        apart = cv2.GaussianBlur(total / np.maximum(count, 0.7 * count.max()), (3, 3), 0)
-        score = apart * (1.0 - 0.22 * np.hypot(x, y) / max(1.0, 1.42 * n))      # 差不多像的，挑挪得少的
+            now = changed(camera, x)
+            fit = support(slopes, now, points, along, which) - 0.008 * float(((x / USUAL) ** 2).sum())      # 差不多好的，挑改得少的
+            if fit > score:
+                best, score = now, fit
+        if score > 0.8:
+            break
+    return best, score
+
+
+def sweep(slopes, camera, points, along, far):
+    """每一小段往两边 far 像素以内，颜色变得多快。返回 (往法线方向走几个像素, 有多快 (n, 几步), 在不在画面里, 法线)"""
+    uv, depth, normal = on_image(camera, points, along)
+    inside = (depth > 1.0) & (uv[:, 0] > 3) & (uv[:, 1] > 3) & (uv[:, 0] < camera.width - 4) & (uv[:, 1] < camera.height - 4)
+    s = np.arange(-far, far + 0.5, 0.5, np.float32)
+    x, y = (uv[:, :1] + s * normal[:, :1]).astype(np.float32), (uv[:, 1:] + s * normal[:, 1:]).astype(np.float32)
+    gx, gy = [cv2.remap(k, x, y, cv2.INTER_LINEAR) for k in slopes]
+    return s, np.abs(gx * normal[:, :1] + gy * normal[:, 1:]), inside, normal
+
+
+def fine(slopes, camera, x, points, along):
+    """从差不多的位置 x 开始细调，返回调好的 x；对不上几处就返回 None"""
+    for far in (12.0, 10.0, 8.0, 6.0, 5.0, 4.0, 3.0):
+        now = changed(camera, x)
+        s, edge, inside, normal = sweep(slopes, now, points, along, far)
+        best = np.argmax(np.minimum(edge, 12.0) * (1.0 - 0.45 * np.abs(s) / far), 1)
+        off, strong = s[best], edge[np.arange(len(best)), best]
+        good = inside & (strong > 1.5)
+        if good.sum() < 10:
+            return None
+        # 相机挪一点、转一点，每个点在图上沿法线走多少
+        d = points - now.t
+        q = d @ now.r
+        z = np.maximum(q[:, 2], 0.5)
+        pull = (camera.fx * normal[:, :1] * np.stack([1.0 / z, 0.0 * z, -q[:, 0] / z ** 2], 1) + camera.fy * normal[:, 1:] * np.stack([0.0 * z, 1.0 / z, -q[:, 1] / z ** 2], 1)) @ now.r.T
+        j = np.hstack([-pull, np.cross(pull, d)])
+        w = np.where(good, np.minimum(strong, 8.0) / 8.0, 0.0) / 4.0            # 一处的误差大约 2 个像素
+        w = w * min(1.0, 60.0 / float(good.sum()))                              # 挨着的小段一起错，不能当成那么多个独立的
+        step = np.zeros(6)
+        for _ in range(4):
+            k = w / (1.0 + ((off - j @ step) / 2.0) ** 2)                       # 差得远的多半找错了边，少听它的
+            step = np.linalg.solve(j.T @ (k[:, None] * j) + np.diag(1.0 / USUAL ** 2), j.T @ (k * off) - x / USUAL ** 2)
+        x = x + step
+    return x
+
+
+def support(slopes, camera, points, along, which):
+    """每条边有多大一部分落在实处。一半看平均，一半看最差的三分之一"""
+    _, edge, inside, _ = sweep(slopes, camera, points, along, 1.5)
+    hit = np.clip(edge.max(1) / 5.0, 0.0, 1.0)
+    each = np.sort([hit[(which == k) & inside].mean() for k in np.unique(which) if ((which == k) & inside).sum() >= 3])
+    if len(each) < 4:
+        return 0.0
+    return 0.5 * float(each.mean()) + 0.5 * float(each[:max(1, len(each) // 3)].mean())
+
+
+def shifts(gray, camera, points, along, which, reach, most=8):
+    """当成画面整个挪了一点，最像的几个：[(往右几个像素, 往下几个像素)]"""
+    uv, depth, normal = on_image(camera, points, along)
+    span, scale = max(reach / float(np.median(depth)), 0.055) * camera.fx, 0.5       # 离得远时，差的主要是朝向
+    small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    h, w = small.shape
+    gx, gy = cv2.Scharr(small, cv2.CV_32F, 1, 0).reshape(-1) / 32.0, cv2.Scharr(small, cv2.CV_32F, 0, 1).reshape(-1) / 32.0
+    n = int(math.ceil(span * scale))
+    y, x = [k.reshape(1, -1) for k in np.mgrid[-n:n + 1, -n:n + 1]]
+    u, v = np.round(uv[:, :1] * scale - 0.25).astype(int) + x, np.round(uv[:, 1:] * scale - 0.25).astype(int) + y
+    ok = (u >= 1) & (v >= 1) & (u < w - 1) & (v < h - 1)
+    at = np.clip(v, 0, h - 1) * w + np.clip(u, 0, w - 1)
+    edge = np.minimum(np.abs(gx[at] * normal[:, :1] + gy[at] * normal[:, 1:]), 12.0) * ok       # 特别亮的边也只算这么多
+    total, count = np.zeros(x.size, np.float32), np.zeros(x.size, np.float32)
+    lines = np.unique(which)
+    for k in lines:                                             # 每条边各算各的平均再加起来
+        mine = which == k
+        seen = ok[mine].sum(0)
+        some = seen >= max(2, 0.3 * mine.sum())
+        total += np.where(some, edge[mine].sum(0) / np.maximum(seen, 1), 0.0)
+        count += some
+    apart = cv2.GaussianBlur((total / np.maximum(count, 0.7 * count.max() + 1e-3)).reshape(2 * n + 1, -1), (3, 3), 0)
+    score = (apart * (1.0 - 0.22 * np.hypot(x, y).reshape(apart.shape) / max(1.0, 1.42 * n))).astype(np.float32)     # 差不多像的，挑挪得少的
+    out = [(0.0, 0.0)]
+    for _ in range(most):
         r, c = np.unravel_index(int(np.argmax(score)), score.shape)
-        du, dv = du + (c - n) / scale, dv + (r - n) / scale
-    return float(du), float(dv), float(np.clip(apart[r, c] / 14.0, 0.0, 1.0))
+        out.append((float(c - n) / scale, float(r - n) / scale))
+        cv2.circle(score, (int(c), int(r)), 4, 0.0, -1)         # 挨着的不要
+    return out
+
+
+def follow(camera, old, new):
+    """和 old 装在一起的另一个相机，跟着 old 改成 new 那样改"""
+    out, r = copy.copy(camera), new.r @ old.r.T
+    out.t, out.r = new.t + r @ (camera.t - old.t), r @ camera.r
+    return out
 
 
 # ---------- 测温 ----------

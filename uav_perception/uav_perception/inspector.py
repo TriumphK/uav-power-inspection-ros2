@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import yaml
 
-from uav_perception import blade, feeder, insulator, person, solar, thermal, yard
+from uav_perception import blade, feeder, insulator, person, solar, storage, thermal, yard
 from uav_perception.panel import PanelReader
 from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS, UNKNOWN
 from uav_sites.panels import PANELS, describe, differences
@@ -67,6 +67,9 @@ class Inspector:
         self.surface = None
         self.feeders = None
         self.switches = None
+        self.door_net = None
+        self.smoke_net = None
+        self.cabin_frames = (None, [], [])      # 储能站：(哪几张图, 对准以后的, 原来的)
         self.usual = None               # 光伏：最近一趟扫描里正常的组件多少度、看起来什么样，抵近看的时候拿来比
         self.insulator_rules = self.rules('insulator')
 
@@ -97,8 +100,12 @@ class Inspector:
             if task == 'switch':
                 out += self.switch(frames, items)
                 continue
-            if task == 'temperature' and hasattr(self.site, 'columns'):
+            if task == 'temperature' and self.site.kind == 'yard':
                 out += self.yard_heat(frames, items)
+                continue
+            if self.site.kind == 'storage' and task in ('temperature', 'door', 'smoke'):
+                look = {'temperature': self.cabin_heat, 'door': self.cabin_doors, 'smoke': self.smoke}[task]
+                out += [f for i in items for f in look(frames, i, state)]
                 continue
             if task == 'meter':
                 out += [f for i in items for f in self.meter(frames, i, 'lamp' in tasks)]
@@ -216,11 +223,17 @@ class Inspector:
 
     # ---------- 变电站 ----------
     def aligned(self, frames, items):
-        """拿瓷柱对准以后的几张图，相机的内参改过了；还有平均偏了多少 rad：(往左, 往下)，长焦看表时先扣掉"""
-        columns, out, offs = self.site.columns(items), [], []
+        """拿瓷柱对准以后的几张图；还有平均偏了多少 rad：(往左, 往下)，长焦看表时先扣掉"""
+        columns = self.site.columns(items)
+        return self.moved(frames, lambda f: yard.align(f.color, f.camera, columns), self.rules('yard')['align'])
+
+    @staticmethod
+    def moved(frames, find, least):
+        """find 量出每张图偏了几个像素，照着把相机的内参改过来，热像仪跟着改。把握不到 least 的不改"""
+        out, offs = [], []
         for f in frames:
-            du, dv, sure = yard.align(f.color, f.camera, columns)
-            if sure < self.rules('yard')['align']:
+            du, dv, sure = find(f)
+            if sure < least:
                 du = dv = 0.0
             else:
                 offs.append((-du / f.camera.fx, dv / f.camera.fy))
@@ -282,6 +295,102 @@ class Inspector:
             out.append(Finding(i, 'switch', NORMAL if sure >= least else UNKNOWN, angle, unit='度', text=f'导电臂转了 {angle:.0f} 度', confidence=max(0.0, sure), position=tuple(c),
                                picture=cv2.resize(flat, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC), detail=(arms[0][0], arms[1][0])))
         return out
+
+    # ---------- 储能站 ----------
+    def on_cabin(self, frames, unit):
+        """拿这个舱和旁边几个舱的边对准以后的几张图。同样的几张图不重复算"""
+        key = (unit, *(id(f) for f in frames))
+        if self.cabin_frames[0] != key:
+            out, least = [], self.rules('storage')['align']
+            for f in frames:
+                camera, sure = storage.align(f.color, f.camera, self.site.around(unit))
+                if sure < least:
+                    camera = f.camera
+                out.append(Frame(f.color, camera, f.celsius, storage.follow(f.thermal_camera, f.camera, camera) if f.thermal_camera is not None else None))
+            self.cabin_frames = (key, out, frames)
+        return self.cabin_frames[1]
+
+    def folk(self, frame):
+        """图上的人，框换算到热像仪上。站在舱前面的人是热的，不能算成舱热"""
+        if self.people is None:
+            self.people = person.PersonDetector(self.model('yolox_nano.onnx'))
+        a, b = frame.camera, frame.thermal_camera
+        k = b.fx / a.fx
+        return [((x0 - a.cx) * k + b.cx - 3, (y0 - a.cy) * k + b.cy - 3, (x1 - a.cx) * k + b.cx + 3, (y1 - a.cy) * k + b.cy + 3) for x0, y0, x1, y1, _ in self.people.find(frame.color)]
+
+    def cabin_heat(self, frames, unit, _=()):
+        """一个舱朝着相机的几块地方各多少度。热不热要和别的舱比，由巡检任务判断"""
+        looks, wanted, shrink = {}, {}, self.rules('storage')['shrink']
+        for f in self.on_cabin(frames, unit):
+            if f.celsius is None:
+                continue
+            holes = self.folk(f)
+            for p in self.site.seen_from(unit, f.camera.t)[0]:
+                wanted[p] = True
+                found = storage.part_heat(f.celsius, f.thermal_camera, self.site.facing(p, f.camera.t), shrink, holes, self.site.parts[p].kind == 'cooling')
+                if found is not None:
+                    looks.setdefault(p, []).append((*found, f))
+        out = []
+        for p in wanted:
+            place = tuple(np.mean([k.mean(0) for k in self.site.parts[p].faces], 0))
+            if p not in looks:
+                out.append(Finding(p, 'temperature', UNKNOWN, unit='度', text='没有拍全', confidence=0.0, position=place))
+                continue
+            value, spot, shapes, f = sorted(looks[p], key=lambda k: k[0])[len(looks[p]) // 2]
+            picture = self.heat_picture(f.celsius, (0, 0, 1, 1), spot or tuple(int(v) for v in np.mean(shapes[0], 0)), value)
+            cv2.polylines(picture, shapes, True, (255, 255, 255), 1, cv2.LINE_AA)
+            out.append(Finding(p, 'temperature', NORMAL, value, unit='度', text=f'{value:.1f} 度', position=place, picture=picture, kind=self.site.parts[p].kind))
+        return out
+
+    def cabin_doors(self, frames, unit, _=()):
+        """一面上的几扇门关没关好，一面一条结论"""
+        if self.door_net is None:
+            self.door_net = storage.DoorNet(self.model('door.onnx'))
+        rules, looks, pictures = self.rules('storage')['door'], {}, {}
+        for f in self.on_cabin(frames, unit):
+            names = self.site.seen_from(unit, f.camera.t)[1]
+            patches = [storage.door_patch(f.color, f.camera, d.center, d.yaw, d.width, d.height) for d in (self.site.doors[n] for n in names)]
+            for n in names:
+                looks.setdefault(n, [])
+            seen = [(n, p) for n, p in zip(names, patches) if p is not None]
+            for (n, p), chance in zip(seen, self.door_net([p for _, p in seen]) if seen else ()):
+                looks[n].append(float(chance))
+                pictures[n] = p
+        out = []
+        for side in dict.fromkeys(self.site.doors[n].side for n in looks):
+            mine = [n for n in looks if self.site.doors[n].side == side]
+            chance = {n: float(np.mean(looks[n])) if looks[n] else float('nan') for n in mine}
+            number = lambda names: '、'.join(n.rsplit('-', 1)[1] for n in names)
+            opened = [n for n in mine if chance[n] > rules['open']]
+            unsure = [n for n in mine if n not in opened and not chance[n] < rules['shut']]
+            level = NOTICE if opened else UNKNOWN if unsure else NORMAL
+            text = f'从西往东第 {number(opened)} 扇没有关好' if opened else f'第 {number(unsure)} 扇没有看清' if unsure else f'{len(mine)} 扇门都关着'
+            show = [pictures[n] for n in mine if n in pictures]
+            out.append(Finding(f'{unit}-{side}', 'door', level, float(len(opened)), unit='扇', text=text, confidence=min([abs(chance[n] - 0.5) * 2.0 for n in mine if chance[n] == chance[n]], default=0.0),
+                               position=tuple(self.site.doors[(opened or mine)[0]].center), picture=np.hstack(show) if show else None, detail=tuple(chance[n] if chance[n] == chance[n] else -1.0 for n in mine)))
+        return out
+
+    def smoke(self, frames, unit, state=()):
+        """有没有烟、是哪个舱冒的。state[0] 是风往哪边吹 rad，不知道就不写"""
+        if self.smoke_net is None:
+            self.smoke_net = storage.SmokeNet(self.model('smoke.onnx'))
+        rules, looks = self.rules('storage')['smoke'], []
+        for f in frames:
+            mask, sure = storage.find_smoke(self.smoke_net(f.color), f.camera, rules)
+            covers = {k: storage.covered(mask, f.camera, self.site.solids(k)) for k, u in self.site.units.items() if u.kind == 'cabin' and self.site.distance(k, f.camera.t) < 45.0} if mask.any() else {}
+            looks.append((mask, sure, covers, f))
+        seen = [k for k in looks if k[1] > 0.0]
+        center = tuple(self.site.middle(unit))
+        if not seen:
+            return [Finding(unit, 'smoke', NORMAL, 0.0, unit='%', text='没有烟', position=center)]
+        mask, sure, _, f = max(seen, key=lambda k: k[1])
+        covers = {k: float(np.mean([s[2].get(k, 0.0) for s in seen])) for k in self.site.units}
+        where = storage.source(covers, {k: (u.x, u.y) for k, u in self.site.units.items()}, float(state[0]) if len(state) else None)
+        finding = Finding(where or unit, 'smoke', CRITICAL, 100.0 * covers.get(where, 0.0), unit='%', text='在冒烟' if where else '有烟，看不出来是哪个舱冒的', confidence=sure,
+                          position=tuple(self.site.middle(where or unit)), picture=storage.draw_smoke(f.color, mask, sure), kind='smoke' if where else 'drift')
+        if 2 * len(seen) <= len(looks):
+            finding.level, finding.text = UNKNOWN, '有一张图上像是有烟，要再看一次'
+        return [finding]
 
     # ---------- 边飞边看 ----------
     def start_scan(self, task, items, state=(), close=False):
@@ -379,7 +488,7 @@ class Inspector:
 
     # ---------- 人员 ----------
     def person(self, frames):
-        """看到几个人，每个人大概在哪里。position 是最近的那一个"""
+        """看到几个人，每个人大概在哪里。position 是最近的那一个，detail 是每个人的 x、y"""
         if self.people is None:
             self.people = person.PersonDetector(self.model('yolox_nano.onnx'))
         best, picture = [], None
@@ -400,7 +509,7 @@ class Inspector:
         best.sort(key=lambda k: np.hypot(k[0] - t[0], k[1] - t[1]))
         places = '，'.join(f'({x:.1f}, {y:.1f})' for x, y, _ in best)
         return Finding('', 'person', NOTICE, float(len(best)), unit='人', text=f'有 {len(best)} 个人，大约在 {places}',
-                       confidence=max(b[4] for _, _, b in best), position=(best[0][0], best[0][1], 0.0), picture=picture)
+                       confidence=max(b[4] for _, _, b in best), position=(best[0][0], best[0][1], 0.0), picture=picture, detail=tuple(v for x, y, _ in best for v in (x, y)))
 
     def warm(self, frame, box, place):
         """可见光图上的框，换到红外图上看热不热。人离得近，两个相机的位置差一点也不能忽略"""
