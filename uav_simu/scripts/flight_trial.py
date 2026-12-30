@@ -195,7 +195,8 @@ class Trial:
 
     def airborne(self, uav):
         """停在地上的先起飞"""
-        if self.client.mode(uav) == UavState.LANDED:
+        if self.client.mode(uav) in (UavState.LANDED, UavState.OFFLINE):
+            self.client.wait_ready([uav], 30.0)
             self.client.takeoff(uav, 1.6 if self.site.map().indoor else 5.0)
             self.client.wait(lambda: self.client.mode(uav) == UavState.HOLD, 40.0, 600.0)
 

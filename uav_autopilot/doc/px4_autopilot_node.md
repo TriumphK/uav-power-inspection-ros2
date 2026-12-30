@@ -37,5 +37,8 @@
 1. 飞控刷 PX4 v1.18，机载电脑用串口或者网线接上，运行 Micro XRCE-DDS Agent，见 [PX4 的说明](https://docs.px4.io/main/en/middleware/uxrce_dds)
 2. 室外要用 RTK，`map_origin` 填选作原点的那个地方的经纬度、海拔，`map_yaw` 填线路的走向，`start_position` 填停机坪的坐标；室内要用视觉里程计，把结果发给 PX4 的 `vehicle_visual_odometry`，`external_position` 设成 `true`
 3. 遥控器上留一个开关切出 offboard，每次飞之前先试
-4. 要落到会走的平台上，还要改两个 PX4 的参数：`IMU_GYRO_CAL_EN` 设成 `0`，不然停在转弯的平台上时，转弯会被当成陀螺仪的零偏；`LNDMC_XY_VEL_MAX` 设得比平台快，默认 1.5 m/s，超过就不算落地，桨停不下来。再起飞以前，先让平台停下来两三秒
+4. 要落到会走的平台上，还要改三个 PX4 的参数，因为 PX4 默认停着的时候地面不动。再起飞以前，先让平台停下来两三秒
+   - `IMU_GYRO_CAL_EN` 设成 `0`：不然平台转弯会被当成陀螺仪的零偏
+   - `LNDMC_XY_VEL_MAX` 设得比平台快：默认 1.5 m/s，超过就不算落地，桨停不下来
+   - `EKF2_GPS_CHECK` 从 `2047` 改成 `1887`：不然平台在走会被当成卫星定位在漂，定位停用十几秒
 5. 先拆掉桨，看解锁、`odom` 的方向对不对；再单机、低高度、有人拿着遥控器飞
