@@ -165,8 +165,8 @@ class WorldMaker:
 </plugin>
 </model>"""
 
-    def add_ground(self, color, repeat=0.0, texture=None, heat=None):
-        """地面。repeat 是贴图多少米重复一次，heat 是温度"""
+    def add_ground(self, color, repeat=0.0, texture=None, heat=None, center=(0.0, 0.0)):
+        """地面。repeat 是贴图多少米重复一次，heat 是温度，center 是中心在哪里"""
         size = 600.0
         plate = Mesh()
         half = 0.5 * size
@@ -175,7 +175,7 @@ class WorldMaker:
             plate.uvs = [(u * size / repeat, v * size / repeat) for u, v in plate.uvs]
         look = visual('ground', [0] * 6, mesh(self.save_mesh('ground.obj', plate)), paint(color, 0.0, texture), heat=heat, shadows=False)
         plane = '<geometry><plane><normal>0 0 1</normal><size>600 600</size></plane></geometry>'
-        self.models.append(static_model('ground', [look, collision('ground', [0] * 6, plane, 1.0)]))
+        self.models.append(static_model('ground', [look, collision('ground', [0] * 6, plane, 1.0)], [*center, 0, 0, 0, 0]))
 
     @staticmethod
     def grass(color, size=512):
@@ -324,7 +324,7 @@ class StationWorld(WorldMaker):
     sun = (-0.10, 0.12, -0.98)
 
     def build(self):
-        site, scene = self.site, self.scene
+        site = self.site
         self.shadows = False
         self.add_ground([0.60, 0.61, 0.60])
         self.models.append(static_model('walls', [
@@ -451,10 +451,13 @@ def panel_picture(cabinet, state, density=300):
 
 def make_world(site, scene_file, out, meshes, drones=(), **options):
     """生成场景，返回 (场景文件, 视角)"""
+    from uav_simu.feeder_world import FeederWorld
     from uav_simu.solar_world import SolarWorld
+    from uav_simu.storage_world import StorageWorld
     from uav_simu.turbine_world import TurbineWorld
+    from uav_simu.yard_world import YardWorld
     with open(scene_file, encoding='utf-8') as f:
         scene = yaml.safe_load(f)
-    makers = {'line': LineWorld, 'station': StationWorld, 'solar': SolarWorld, 'turbine': TurbineWorld}
+    makers = {'line': LineWorld, 'station': StationWorld, 'solar': SolarWorld, 'turbine': TurbineWorld, 'feeder': FeederWorld, 'yard': YardWorld, 'storage': StorageWorld}
     maker = makers[site.kind](site, scene, out, meshes, **options)
     return maker.save(drones), maker.camera_pose

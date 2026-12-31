@@ -16,8 +16,8 @@ from uav_sites import load_site
 
 """
     Gazebo 场景共用的启动文件: 由站点配置生成场景, 启动 Gazebo, 桥接话题, 接上飞控
-    ---line_world_launch.py, station_world_launch.py, solar_world_launch.py, turbine_world_launch.py 用不同的站点包含它
-    ---前面的相机要不要装在云台上、看多宽, 由站点决定, 也可以自己写 gimbal, front_fov
+    ---同一个目录里的 *_world_launch.py 用不同的站点包含它
+    ---前面的相机要不要装在云台上、看多宽、要不要长焦, 由站点决定, 也可以自己写 gimbal, front_fov
     ---flight:=gz 用内置飞控, 不用装别的; flight:=px4 用 PX4, 要先装好, 见 uav_autopilot/doc/px4_sitl_launch.md
 """
 
@@ -32,12 +32,13 @@ def setup(context):
     gimbal = site.camera["gimbal"] if get("gimbal") == "" else get("gimbal") == "true"
     if gimbal and model != "x500":
         raise RuntimeError("只有 x500 能装云台")
+    zoom_fov = float(site.camera.get("zoom_fov", 0.0)) if gimbal else 0.0      # 云台上要不要再装一个长焦
 
     # 场景: 无人机停在自己的停机坪上
     places = place_on_pads(site, uavs, model)
     drones = [drone_model(model, f"uav{i + 1}", p, flight, battery=get("battery"), battery_faster=get("battery_faster"),
                           gps="true" if flight == "px4" else "false", altitude=ORIGIN[2], camera_rate=get("camera_rate"), down_rate=get("down_rate"),
-                          gimbal="true" if gimbal else "false", front_fov=get("front_fov") or site.camera["front_fov"])
+                          gimbal="true" if gimbal else "false", front_fov=get("front_fov") or site.camera["front_fov"], zoom_fov=zoom_fov)
               for i, p in enumerate(places)]
     world, camera_pose = make_world(site, find_file("uav_simu", "config", get("scene")), folder, os.path.join(share, "meshes"), drones,
                                     wind=float(get("wind")), wind_yaw=float(get("wind_yaw")), px4=flight == "px4",
@@ -60,7 +61,7 @@ def setup(context):
 
     # gazebo <-> ros2
     platforms = [p for p in site.pads if p.moving]
-    main, cameras = write_bridges(folder, uavs, [p.name for p in platforms], flight, gimbal)
+    main, cameras = write_bridges(folder, uavs, [p.name for p in platforms], flight, gimbal, zoom_fov > 0.0)
     for name, config in [("gz_bridge", main)] + [(f"camera_bridge_{i + 1}", c) for i, c in enumerate(cameras)]:
         out.append(Node(
             package="ros_gz_bridge",

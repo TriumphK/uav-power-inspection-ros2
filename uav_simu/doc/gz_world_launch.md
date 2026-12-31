@@ -16,7 +16,7 @@ ros2 launch uav_simu gz_world_launch.py site:=/路径/我的线路.yaml scene:=/
 | `battery`、`battery_faster` | `1.0`、`1.0` | 一开始的电量，耗电快多少倍。只有内置飞控用 |
 | `position_noise` | `0.02` | 定位误差 m。只有内置飞控用 |
 | `camera_rate`、`down_rate` | `4`、`15` | 前视相机和热像仪、向下的相机每秒几帧 |
-| `gimbal` | 空 | `true`：前面的相机装在会俯仰的云台上，只有 x500 能装。空着看站点要不要：光伏、风机要 |
+| `gimbal` | 空 | `true`：前面的相机装在会俯仰的云台上，只有 x500 能装。空着看站点要不要：除了线路和小室都要 |
 | `front_fov` | 空 | 前面的可见光相机看多宽 rad，只有 x500 能改。空着用站点的：风机 0.5，别的 0.873 |
 | `shadows` | `true` | 要不要影子，电脑慢就关掉。小室里一直没有 |
 | `platform_motion`、`platform_speed`、`platform_size` | `still`、`0.6`、`3.0` | 见 [platform_node.md](platform_node.md) |
@@ -28,6 +28,7 @@ ros2 launch uav_simu gz_world_launch.py site:=/路径/我的线路.yaml scene:=/
 | 话题 | 类型 | 说明 |
 | --- | --- | --- |
 | `/uavN/front/image`、`/uavN/front/camera_info` | `sensor_msgs` | 前视相机 |
+| `/uavN/zoom/image`、`/uavN/zoom/camera_info` | `sensor_msgs` | 看表用的长焦，变电站才有 |
 | `/uavN/thermal/image` | `sensor_msgs/msg/Image`，`mono16` | 热像仪，每一级 0.01 K，减 273.15 是度 |
 | `/uavN/down/image` | `sensor_msgs/msg/Image`，`mono8` | 向下的相机 |
 | `/uavN/gimbal/command` | `std_msgs/msg/Float32` | 云台往下转多少 rad，和水平面的夹角。装了云台才有 |

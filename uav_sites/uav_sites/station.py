@@ -97,6 +97,12 @@ class StationSite:
     def cabinet(self, cabinet_id):
         return next(c for c in self.cabinets() if c.id == cabinet_id)
 
+    def warm_spot(self, cabinet_id):
+        """测温看哪里：(几个点, 往外多远 m)，这里是整个柜面"""
+        c = self.cabinet(cabinet_id)
+        w = 0.47 * c.size[0]
+        return [c.on_front(sx, sz) for sx in (-w, w) for sz in (0.05, c.size[2] - 0.03)], 0.0
+
     def room_at(self, x, y):
         for r in self.rooms:
             if r.contains(x, y):

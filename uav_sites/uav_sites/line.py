@@ -89,6 +89,11 @@ class LineSite:
         places, _ = disc_places(self.data['string'])
         return len(places), [x, y, z - places[0]], [x, y, z - places[-1]]
 
+    def warm_spot(self, string_id):
+        """测温看哪里：(几个点, 往外多远 m)，这里是线夹"""
+        x, y, z = self.string(string_id).bottom
+        return [[x, y, z - 0.12], [x, y, z + 0.08]], 0.32
+
     def spans(self):
         """每一档每一相导线两头的挂点；level 为 -1 的是塔顶的两根地线"""
         out = []
