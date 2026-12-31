@@ -6,4 +6,5 @@ for k in $(seq $2 $3); do
   echo "== 随机 $k：$X$([ $K = storage ] && grep '^  unit:' $F)" >> $O; $PY $H/make_scene.py $S $F > /dev/null
   XARGS="$X" VC_BIAS=0.2,1.5,0.5 VC_SEED=$((k+20)) LIMIT=130 bash $H/run.sh 3 $K >> $O 2>&1
   [ -n "$STORY" ] && sed -n '/## 过程/,$p' /tmp/rep_${K}3/report.md >> $O       # STORY=1：过程也写上
+  [ -n "$STORY" ] && for i in $(grep -oE '读得不准 [^ ]+' $O | cut -d' ' -f2 | sort -u); do for f in /tmp/rep_${K}3/images/*_${i}_*; do [ -f $f ] && { echo "IMG ${k}_$(basename $f)"; base64 -w 0 $f; echo; }; done; done >> $O      # 读得不准的表，图也打出来
 done; $PY $H/make_scene.py $S > /dev/null; echo done >> $O
