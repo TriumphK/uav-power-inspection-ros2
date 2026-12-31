@@ -143,6 +143,20 @@ class StorageSite:
         """这个舱和旁边几个舱的长方体。旁边的也一起拿来对准：只看一个舱，顺着它挪一扇门那么远也像是对上了"""
         return [s for k in self.near(name, reach) for s in self.solids(k)]
 
+    def roofs(self):
+        """每个电池舱的舱顶中间，烟多半从这里冒出来"""
+        return {k: (u.x, u.y, self.base + self.size[2]) for k, u in self.units.items() if u.kind == 'cabin'}
+
+    def tops(self, high=0.9):
+        """每台变压器顶上 high m 以内，那里有套管。返回几个长方体的八个角 [(8, 3)]"""
+        s, out = self.data['skids'], []
+        (cx, cy, cz), (a, b, c) = s['parts']['transformer']['center'], s['parts']['transformer']['size']
+        for u in self.units.values():
+            if u.kind == 'skid':
+                z = float(s['base']) + float(cz) + 0.5 * float(c)
+                out.append(np.array([[u.x + float(cx) + i * 0.5 * float(a), u.y + float(cy) + j * 0.5 * float(b), z + k * high] for i in (-1, 1) for j in (-1, 1) for k in (0, 1)]))
+        return out
+
     def middle(self, name):
         u = self.units[name]
         return [u.x, u.y, 0.5 * (self.size[2] if u.kind == 'cabin' else float(self.data['skids']['size'][2])) + self.base]
@@ -195,6 +209,34 @@ class StorageSite:
             out.append(Stop(eye, *self.aim(eye, c), unit, c))
         return out
 
+    def blocked(self, eye, yaw, near=16.0):
+        """从 eye 往 yaw 那边看，跟前是不是正好有一根避雷针：挡着后面，粗粗的一根灰柱子还容易看成烟"""
+        for x, y, _ in self.data.get('masts', []):
+            d = math.hypot(x - eye[0], y - eye[1])
+            if d < near and abs(math.remainder(math.atan2(y - eye[1], x - eye[0]) - yaw, 2.0 * math.pi)) < math.radians(27.0) + 0.3 / max(d, 0.5):
+                return True
+        return False
+
+    def scout(self, p, unit, world):
+        """
+            从 p 去远处的舱，路上先停下来往前看有没有烟，不要到了跟前才发现
+            ---每隔“盯着看的距离”停一次，最后一次正好离它这么远；本来就离得近的不用停
+        """
+        far, height = float(self.danger['watch']['distance']), float(self.danger['watch']['height'])
+        u, d, out = self.units[unit], self.distance(unit, p), []
+        if d < far + 6.0:
+            return out
+        way = [(u.x - p[0]) / d, (u.y - p[1]) / d]
+        for k in range(int((d - 6.0) // far), 0, -1):
+            target = [u.x - (k - 1) * far * way[0], u.y - (k - 1) * far * way[1], self.base + self.size[2] + 1.5]
+            for side in (0.0, 5.0, -5.0, 10.0, -10.0):              # 避雷针挡在前面，就往旁边挪一点
+                eye = [u.x - k * far * way[0] - side * way[1], u.y - k * far * way[1] + side * way[0], height]
+                look = self.aim(eye, target)
+                if world.margin(eye) > 0.5 and not self.blocked(eye, look[0]):
+                    out.append(Stop(eye, *look, unit, target))
+                    break
+        return out
+
     def seconds(self, unit):
         """看完一个舱大约多久"""
         a, b = self.stops(unit)
@@ -214,9 +256,9 @@ class StorageSite:
         u = self.units[unit]
         return [k for k, v in self.units.items() if math.hypot(v.x - u.x, v.y - u.y) <= reach]
 
-    def way_out(self, unit, p, toward, reach):
+    def way_out(self, unit, p, toward, reach, world=None):
         """
-            在 p 的一架怎么退到 reach 以外：一条直线退出去，不往舱跟前凑，不往下风侧退
+            在 p 的一架怎么退到 reach 以外：一条直线退出去，不往舱跟前凑，不往下风侧退，路上不能有避雷针、灯杆
             ---toward 是风往哪边吹 rad，不知道就写 None
         """
         u, r0 = self.units[unit], self.distance(unit, p)
@@ -236,18 +278,28 @@ class StorageSite:
             x0, y0, _, x1, y1, _ = [float(v) for v in self.data['fence']]
             if not (x0 + 2.0 < q[0] < x1 - 2.0 and y0 + 2.0 < q[1] < y1 - 2.0):
                 cost += 60.0
+            if world is not None and best is not None and cost >= best[0]:
+                continue
+            if world is not None:                                   # 路上离障碍物太近，就要绕、要减速，退得慢
+                tight = min(world.margin([p[0] + s * d[0], p[1] + s * d[1], p[2]]) for s in [i / 12.0 for i in range(13)])
+                cost += 30.0 * max(0.0, 1.0 - tight)
             if best is None or cost < best[0]:
                 best = (cost, q)
         return [*best[1], float(p[2])]
 
-    def watch_point(self, unit, toward, world):
-        """在哪里盯着：上风侧，别的舱挡住的少。toward 是风往哪边吹 rad，不知道就写 None"""
+    def watch_point(self, unit, toward, world, first=None):
+        """
+            在哪里盯着：上风侧，别的舱挡住的少。toward 是风往哪边吹 rad，不知道就写 None
+            ---first 是先盯着看的地方：再找一个地方，从舱那里看过去和它差 40 到 75 度。换个方向看，才分得清是前后哪个舱在冒烟
+        """
         far, height = float(self.danger['watch']['distance']), float(self.danger['watch']['height'])
         c, best = self.middle(unit), None
         for k in range(36):
             a = 2.0 * math.pi * k / 36
             eye = [c[0] + far * math.cos(a), c[1] + far * math.sin(a), height]
-            if world.margin(eye) < 0.5:
+            if world.margin(eye) < 0.5 or self.blocked(eye, a + math.pi):
+                continue
+            if first is not None and not 0.69 < abs(math.remainder(a - math.atan2(first[1] - c[1], first[0] - c[0]), 2.0 * math.pi)) < 1.32:
                 continue
             up = 1.0 if toward is None else -math.cos(a - toward)       # 正上风是 1，正下风是 -1
             if up < 0.3:

@@ -11,7 +11,7 @@ from uav_perception.thermal import NORMAL, NOTICE, SERIOUS, UNKNOWN, hottest, ju
     ---无人机的位姿会差一点，先拿舱的几条边对准画面
     ---测温：每一块地方按它在图上的形状剪出来，取最热的几个像素，和别的舱同一块地方比
     ---舱门：按站点配置把每一扇门拉正成同样大小的小图，小网络看是开着还是关着
-    ---冒烟：另一个小网络把整幅图分成 32 x 24 格，一格一格地看有没有烟。烟会飘到下风侧别的舱上面，所以盖住了好几个舱时，最上风的那个才是冒烟的
+    ---冒烟：另一个小网络把整幅图分成 32 x 24 格，一格一格地看有没有烟；再照着风向，看这片烟像是从哪个舱冒出来的
 """
 
 DOOR = (64, 96)                 # 一扇门的小图：宽、高；门占中间，左右各多看四分之一个门宽，上下各多看八分之一个门高
@@ -325,37 +325,42 @@ def below(camera, top, far=60.0):
     return camera.t[2] + far * k < top
 
 
-def covered(mask, camera, solids, above=1.5):
-    """这个舱连同它上面 above m，在图上有多大一部分是烟；不在画面里就是 0"""
-    points = []
-    for c, s in solids:
-        for x in (-0.5, 0.5):
-            for y in (-0.5, 0.5):
-                points += [[c[0] + x * s[0], c[1] + y * s[1], c[2] - 0.5 * s[2]], [c[0] + x * s[0], c[1] + y * s[1], c[2] + 0.5 * s[2] + above]]
-    uv, depth = camera.project(points)
-    if (depth < 1.0).any():
-        return 0.0
-    k = np.array([CELLS[0] / camera.width, CELLS[1] / camera.height])
-    shape = np.zeros(mask.shape, np.uint8)
-    cv2.fillConvexPoly(shape, np.round(cv2.convexHull((uv * k).astype(np.float32)) - 0.5).astype(np.int32), 1)
-    whole = float(cv2.contourArea(cv2.convexHull((uv * k).astype(np.float32))))
-    if shape.sum() < 0.35 * whole or not shape.any():       # 大半在画面外面
-        return 0.0
-    return float((mask & (shape > 0)).sum()) / float(shape.sum())
+def plume(camera, root, toward, climb, reach, fine=4):
+    """
+        从 root 冒出来的烟，在图上大概占哪些格子 (行, 列)，0 到 1
+        ---往下风侧飘，越飘越高、越散：飘出去 s 米时升高 climb * s^(2/3) 米，半径 0.45 + 0.2 s 米
+    """
+    s = np.linspace(0.2, reach, 9)
+    line = np.stack([root[0] + s * math.cos(toward), root[1] + s * math.sin(toward), root[2] + climb * s ** (2.0 / 3.0)], 1)
+    uv, depth = camera.project(line)
+    k, out = 8.0 * fine * CELLS[0] / camera.width, np.zeros((CELLS[1] * fine, CELLS[0] * fine), np.uint8)       # 画圆时坐标可以精确到 1/8 格
+    dots = [(int(round(u * k)), int(round(v * k)), max(1, int(round(r * camera.fx / d * k)))) for (u, v), d, r in zip(uv, depth, 0.45 + 0.2 * s) if d > 1.0 and abs(u) < 4000 and abs(v) < 4000]
+    for (a, b, r), (c, d, q) in zip(dots, dots[1:]):
+        cv2.line(out, (a, b), (c, d), 1, max(1, int(round((r + q) / 8.0))), cv2.LINE_8, 3)
+    for a, b, r in dots:
+        cv2.circle(out, (a, b), r, 1, -1, cv2.LINE_8, 3)
+    return cv2.resize(out.astype(np.float32), CELLS, interpolation=cv2.INTER_AREA)
 
 
-def source(covers, places, toward=None):
+def source(mask, camera, roofs, toward=None):
     """
-        哪个舱在冒烟。covers 是 {舱: 被烟盖住多大一部分}，places 是 {舱: (x, y)}，toward 是风往哪边吹 rad
-        ---烟往下风侧飘，所以盖得差不多的几个里，最上风的那个是；不知道风向就挑盖得最多的
+        图上的烟像是从哪个舱冒出来的。roofs 是 {舱: 舱顶中间 (x, y, z)}，toward 是风往哪边吹 rad，不知道就写 None
+        ---照着风向，给每个舱画出“要是它在冒烟，烟该在图上哪里”，和看到的比：两块重合的部分占合起来的几成
+        ---只看烟盖住了谁不行：烟往下风侧飘，常常把后面那个舱盖得更多
+        ---返回 {舱: 有多像 0 到 1}
     """
-    most = max(covers.values(), default=0.0)
-    if most < 0.05:
-        return None
-    some = [k for k, v in covers.items() if v >= 0.45 * most]
-    if toward is None or not math.isfinite(toward):
-        return max(some, key=covers.get)
-    return min(some, key=lambda k: places[k][0] * math.cos(toward) + places[k][1] * math.sin(toward))
+    low, out = below(camera, 9.0), {}
+    for k, (x, y, z) in roofs.items():
+        best = 0.0
+        for way in ([toward] if toward is not None and math.isfinite(toward) else np.linspace(0.0, 2.0 * math.pi, 8, endpoint=False)):
+            for climb in (0.9, 1.7, 2.8):               # 烟升得快不快、看得到多长、从舱顶哪一段冒出来，都不知道，几种都试
+                for reach in (5.0, 10.0, 16.0):
+                    for along in (-2.0, 0.0, 2.0):
+                        shape = plume(camera, (x + along, y, z), way, climb, reach) * low
+                        both, either = float(np.minimum(shape, mask).sum()), float(np.maximum(shape, mask).sum())
+                        best = max(best, both / either if either > 0.0 else 0.0)
+        out[k] = best
+    return out
 
 
 def draw_smoke(image, mask, sure):

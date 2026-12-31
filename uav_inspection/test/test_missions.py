@@ -627,32 +627,41 @@ class Sky:
     wait_ready = staticmethod(lambda uavs, timeout: True)
 
 
-def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drift=()):
-    """储能站任务，飞行和识别都是假的：站在哪里就看到哪里该看到的"""
+def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drift=(), far=False, like=None, vague=()):
+    """
+        储能站任务，飞行和识别都是假的：站在哪里就看到哪里该看到的。far：30 m 以内就看得出冒烟、特别热，不然要走近了才看得出
+        ---like(眼睛在哪里) 给出烟像从各个舱冒出来的程度 {舱: 0 到 1}，最像的那个离得比 45 m 还远就是看不准。vague 是第一次看不清门的舱
+    """
     node = MagicMock()
     node.get_clock.return_value.now.return_value.to_msg.return_value = InspectionResult().header.stamp
     m = StorageMission(node, site_of('storage_station'), list(range(1, uavs + 1)), 22.0, toward, 0.0, 15.0)
     m.client = Sky(m.site, m.uavs)
-    s, m.asked = m.site, []
+    s, m.asked, vague = m.site, [], list(vague)
 
     def look(uav, area, items, tasks, close=False, pitch=0.0, state=(), tries=2):
         m.client.sleep(1.0)
         unit, eye = items[0], m.at(uav)
+        clear = s.distance(unit, eye) < (30.0 if far else 13.0) or m.danger is not None
         m.asked.append((m.client.now(), uav, unit, tuple(tasks)))
         out, (parts, doors) = [], s.seen_from(unit, eye)
-        if 'temperature' in tasks:
+        if 'temperature' in tasks and clear:
             for k in parts:
                 x = result(area, k, 'temperature', NORMAL, dict(hot).get(k, {'skin': 26.0, 'cooling': 22.5 if unit in stopped else 37.0, 'inverter': 33.0, 'transformer': 48.0, 'switchgear': 26.0}[s.parts[k].kind]))
                 x.kind = s.parts[k].kind
                 out.append(x)
         if 'door' in tasks and doors:
-            out.append(result(area, f'{unit}-{s.doors[doors[0]].side}', 'door'))
+            out.append(result(area, f'{unit}-{s.doors[doors[0]].side}', 'door', UNKNOWN if unit in vague else NORMAL))
+            vague[:] = [k for k in vague if k != unit]
         if 'smoke' in tasks:
-            seen = smoke is not None and (unit == smoke or s.distance(smoke, eye) < 13.0)
+            seen = smoke is not None and (s.distance(smoke, eye) < (30.0 if far else 13.0) or m.danger is not None and unit == smoke)
             x = result(area, smoke if seen else unit, 'smoke', CRITICAL if seen else NORMAL)
             x.kind = 'smoke' if seen else ''
             if not seen and unit in drift:
                 x.level, x.kind = CRITICAL, 'drift'
+            if like is not None and s.distance(smoke, eye) < 60.0:
+                x.level, x.detail = CRITICAL, [like(eye).get(k, 0.0) for k in m.cabins]
+                x.item = max(m.cabins, key=lambda k: like(eye).get(k, 0.0))
+                x.kind = 'smoke' if s.distance(x.item, eye) < 45.0 else 'drift'
             out.append(x)
         if 'person' in tasks:
             near = [p for p in people if math.dist(p, eye[:2]) < 12.0 or (smoke and math.dist(p, eye[:2]) < 30.0 and 'door' not in tasks)]
@@ -696,10 +705,49 @@ def test_storage_danger_drill(uavs):
     assert '险情' in m.summary[0] and '1 个人' in m.summary[2]
 
 
+def test_storage_look_ahead():
+    """去远处的舱，路上先停下来往前看：舱在冒烟，没有走近就发现了"""
+    m, found = storage_of(3, smoke='B6', far=True)
+    assert m.danger['unit'] == 'B6' and m.asked[0][3] == ('smoke', 'temperature', 'person')
+    assert min(m.site.distance('B6', (p.x, p.y)) for _, u, p in m.client.targets if u == m.danger['uav']) > 26.0
+    assert all(k.split('-')[0] != 'B6' for k, t in found if t == 'temperature')
+    m, found = storage_of(3, hot={'B6-south': 82.0, 'B6-west': 82.0}.items(), far=True)         # 不冒烟、外面特别热，也一样
+    assert m.danger['unit'] == 'B6' and '82' in m.danger['why'] and m.danger['at'] - m.start < 25.0
+
+
+def test_storage_unclear_smoke_from_far():
+    """很远就看到有烟、看不准是哪个舱的：先飞到最像的那个舱的上风侧看清楚，再报警"""
+    m, found = storage_of(1, smoke='B6', like=lambda eye: {'B6': 0.6, 'B5': 0.4})
+    assert m.danger['unit'] == 'B6' and m.chasing is None and m.chased == {'B6'}
+    first = [p for t, _, p in m.client.targets if t < m.danger['at']][-1]
+    assert m.site.distance('B6', (first.x, first.y)) == pytest.approx(28.0) and first.x < 56.0
+
+
+def test_storage_wrong_cabin():
+    """报警的时候认错了舱：换一个地方看就看得出是 B6 不是 B5，警戒范围跟着改过来，结论写在 B6 上"""
+    eyes = []
+
+    def like(eye):
+        if not eyes or math.dist(eyes[-1], eye) > 1.0:
+            eyes.append(eye)
+        return {'B5': 0.6, 'B6': 0.55} if len(eyes) < 4 else {'B5': 0.3, 'B6': 0.65}
+    m, found = storage_of(3, smoke='B6', far=True, like=like)
+    assert m.danger['unit'] == 'B6' and found['B6', 'smoke'].level == CRITICAL and m.danger['looks']
+    assert found.get(('B5', 'smoke')) is None or found['B5', 'smoke'].level != CRITICAL
+    assert all(m.site.distance('B6', (p.x, p.y)) >= float(m.site.danger['away']) for t, _, p in m.client.targets if t > m.danger['clear'])
+
+
+def test_storage_vague_door():
+    """门没有看清的，马上再看一次"""
+    m, found = storage_of(1, vague=['A3'])
+    assert found['A3-south', 'door'].level == NORMAL and found['A3-north', 'door'].level == NORMAL
+    assert any(u == 'A3' and t == ('door',) for _, _, u, t in m.asked)
+
+
 def test_storage_drifting_smoke():
-    """看到有烟、看不出来是哪个舱的：后来知道是 A1 的，那个舱就不算有问题；一直不知道是谁的，要写出来"""
-    m, found = storage_of(1, smoke='A1', drift=['B6'])          # 先看远的，所以先路过 B6
-    assert m.danger['unit'] == 'A1' and found['B6', 'smoke'].level == NORMAL and 'A1' in found['B6', 'smoke'].text
+    """看到有烟、看不出来是哪个舱的：后来知道是 A3 的，那个舱就不算有问题；一直不知道是谁的，要写出来"""
+    m, found = storage_of(1, smoke='A3', drift=['B6'])          # 先看远的，所以先看 B6
+    assert m.danger['unit'] == 'A3' and found['B6', 'smoke'].level == NORMAL and 'A3' in found['B6', 'smoke'].text
     m, found = storage_of(1, drift=['B6'])
     assert m.danger is None and found['B6', 'smoke'].level == CRITICAL and '看不出来是哪个舱' in m.summary[0]
 

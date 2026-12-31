@@ -1,5 +1,6 @@
 import math
 import threading
+from collections import namedtuple
 
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
@@ -11,16 +12,19 @@ from uav_perception import storage
 from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS, UNKNOWN
 
 TASKS = ['temperature', 'door', 'smoke', 'person']
+FAR = ['smoke', 'temperature', 'person']        # 从远处看的时候：舱门太小，不看
 RANK = {NORMAL: 0, UNKNOWN: 1, NOTICE: 2, SERIOUS: 3, CRITICAL: 4}
+Look = namedtuple('Look', 'time hot smoke result place')      # 盯着看的一眼：什么时候、最热几度、有没有烟、看烟的结果、在第几个地方
 
 
 class StorageMission(Mission):
     """
         储能站巡检：每个舱斜对着两个角各看一眼，舱体温度、液冷机组、舱门、有没有烟、有没有人一起看
-        ---谁空了谁去拿下一个舱。先看远的，越看离家越近
+        ---谁空了谁去拿下一个舱。先看远的，越看离家越近；去远处的路上先停下来往前看有没有烟，不要到了跟前才发现
         ---发现冒烟、舱体很热，就是险情：马上报警，别的先停下，在警戒范围里的都退出去；
            然后把警戒范围加到各架的障碍物地图里，后面的路自己绕开，警戒范围外面的舱接着看完
-        ---发现险情的那一架退到上风侧远处盯着：还有没有烟、温度还升不升、附近有没有人
+        ---发现险情的那一架退到上风侧远处盯着：还有没有烟、温度还升不升、附近有没有人。
+           换两个地方看，核对是不是认错了舱：烟往下风侧飘，单从一个地方看，前后两个舱分不大清
     """
 
     def __init__(self, node, site, uavs, ambient, toward=None, speed=0.0, watch=40.0):
@@ -30,6 +34,7 @@ class StorageMission(Mission):
         self.speed = speed or site.patrol['speed']
         self.watch_time = watch                 # 出了险情至少盯多久 s
         self.titles = site.titles()
+        self.cabins = list(site.roofs())        # 看烟的结果里，像从哪个舱冒出来的，按这个先后写
         self.storage_rules = self.load_rules('storage')
         self.map_pub = node.create_publisher(String, '/site/map', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.world = site.map()
@@ -37,13 +42,15 @@ class StorageMission(Mission):
         self.busy = set()                       # 正在看舱的几架
         self.heat = {}                          # 哪一块地方 -> 看到的最热的那一次
         self.smoke = {}                         # 舱 -> 有没有烟
-        self.people = []                        # 看到的人 [(x, y, 哪一架)]
+        self.people = []                        # 看到的人 [[x, y, 哪一架, 隔多远看的]]
         self.skipped = {}                       # 在警戒范围里、没有去看的：舱 -> 少看了几个角
         self.danger = None                      # 险情：{'unit', 'uav', 'why', 'at', 'clear', 'closest', 'looks'}
         self.clear = threading.Event()          # 没有险情，或者人都退出去、地图也换好了
         self.clear.set()
         self.alarm_lock = threading.Lock()
         self.leaving = set()                    # 正在往警戒范围外面退的
+        self.chasing = None                     # 哪一架正飞过去看清楚是哪个舱在冒烟
+        self.chased = set()                     # 已经这样去看过的舱
 
     def run(self):
         client, site = self.client, self.site
@@ -92,7 +99,49 @@ class StorageMission(Mission):
                 self.say(f'uav{uav} 看 {unit} 出错：{e!r}')
         self.client.command(uav, 6)         # UavCommand.HOME，不等别的
 
+    def look_ahead(self, uav, unit):
+        """去远处的舱，路上先看看前面有没有烟、有没有哪里特别热、有没有人。这里只管报警，温度、门、有没有烟的结论等走近了再下"""
+        for stop in self.site.scout(self.at(uav), unit, self.world):
+            if self.danger is not None or not self.fly(uav, [waypoint(*stop.position, stop.yaw)], 120.0, speed=self.speed):
+                return
+            results = self.see(uav, unit, stop, FAR)
+            self.keep(uav, unit, [r for r in results if r.task == 'person'])
+            if self.act(uav, results):
+                return
+
+    def act(self, uav, results):
+        """看到的要是险情，马上处理。看到有烟、看不准是哪个舱的，先飞到最像的那个舱的上风侧再看一眼。返回有没有报警"""
+        why = self.trouble(results)
+        if why:
+            self.alarm(uav, *why)
+            return True
+        r = next((r for r in results if r.task == 'smoke' and r.level == CRITICAL and r.kind == 'drift'), None)
+        if r is None:
+            return False
+        unit = self.cabins[max(range(len(self.cabins)), key=lambda k: r.detail[k])] if r.detail else r.item
+        with self.lock:
+            if self.danger is not None or self.chasing is not None or unit in self.chased:
+                return False
+            self.chasing = uav
+            self.chased.add(unit)
+        try:
+            stop = self.site.watch_point(unit, self.toward, self.world)
+            self.say(f'uav{uav} 看到有烟，看不准是哪个舱的，像是 {unit}，飞近一点再看')
+            if stop is None or not self.fly(uav, [waypoint(*stop.position, stop.yaw)], 120.0, speed=self.speed):
+                return False
+            again = self.see(uav, unit, stop, FAR)
+            self.keep(uav, unit, [r for r in again if r.task == 'person' or r.task == 'smoke' and r.level == CRITICAL])
+            why = self.trouble(again)
+            if why is None:
+                self.say(f'uav{uav} 飞近了看，' + ('还是看不准是哪个舱的' if any(r.task == 'smoke' and r.level == CRITICAL for r in again) else '没有烟'))
+                return False
+        finally:
+            self.chasing = None
+        self.alarm(uav, *why)
+        return True
+
     def visit(self, uav, unit):
+        self.look_ahead(uav, unit)
         stops = sorted(self.site.stops(unit), key=lambda s: math.dist(s.position, self.at(uav)))
         missed = 0
         for stop in stops:
@@ -111,19 +160,18 @@ class StorageMission(Mission):
                     continue
             results = self.see(uav, unit, stop)
             self.keep(uav, unit, results)
-            why = self.trouble(results)
-            if why:
-                self.alarm(uav, *why)
+            self.act(uav, results)
         if missed:
             with self.lock:
                 self.skipped[unit] = missed
 
-    def see(self, uav, unit, stop):
-        """看一眼。只有一张图上像是有烟的，马上再看一次"""
+    def see(self, uav, unit, stop, tasks=TASKS):
+        """看一眼。只有一张图上像是有烟的、哪扇门没有看清的，马上再看一次"""
         state = [self.toward] if self.toward is not None else []
-        results = self.look(uav, unit, [unit], TASKS, pitch=stop.pitch, state=state)
-        if any(r.task == 'smoke' and r.level == UNKNOWN and r.kind for r in results):
-            results = [r for r in results if r.task != 'smoke'] + self.look(uav, unit, [unit], ['smoke'], pitch=stop.pitch, state=state)
+        results = self.look(uav, unit, [unit], tasks, pitch=stop.pitch, state=state)
+        unsure = sorted({r.task for r in results if r.level == UNKNOWN and (r.task == 'door' or r.task == 'smoke' and r.kind)})
+        if unsure:
+            results = [r for r in results if r.task not in unsure] + self.look(uav, unit, [unit], unsure, pitch=stop.pitch, state=state)
         return results
 
     def keep(self, uav, unit, results):
@@ -146,12 +194,20 @@ class StorageMission(Mission):
 
     def meet(self, uav, r):
         """看到了人：同一个人不重复记"""
-        d = [float(v) for v in r.detail]
+        d, here = [float(v) for v in r.detail], self.at(uav)
+        with self.lock:
+            known = list(self.people)
         for x, y in zip(d[::2], d[1::2]):
+            far = math.dist(here[:2], (x, y))
+            same = min(known, key=lambda p: math.hypot(x - p[0], y - p[1]), default=None)
+            if same is not None and math.hypot(x - same[0], y - same[1]) < 2.0 + 0.07 * max(far, same[3]):      # 隔得越远，位置算得越不准
+                known.remove(same)          # 一张图上的两个人，不会都是以前看到的那一个
+                if far < same[3] - 1.0:
+                    with self.lock:
+                        same[:] = [x, y, uav, far]          # 离得近的看得准
+                continue
             with self.lock:
-                if any(math.hypot(x - a, y - b) < 2.5 for a, b, _ in self.people):
-                    continue
-                self.people.append((x, y, uav))
+                self.people.append([x, y, uav, far])
             near = self.danger is not None and self.site.distance(self.danger['unit'], (x, y)) < float(self.site.danger['people'])
             self.say(f'uav{uav} 看到一个人，在 ({x:.0f}, {y:.0f})' + (f'，离 {self.danger["unit"]} 只有 {self.site.distance(self.danger["unit"], (x, y)):.0f} m，要马上撤离' if near else ''))
 
@@ -182,7 +238,7 @@ class StorageMission(Mission):
         self.say(f'险情！uav{uav} 看到 {self.titles[unit]}{why}。都退到 {away:.0f} m 以外')
         self.fence_off(uav, unit)
         threading.Thread(target=self.guard, daemon=True).start()
-        for x, y, _ in list(self.people):
+        for x, y, *_ in list(self.people):
             if self.site.distance(unit, (x, y)) < float(self.site.danger['people']):
                 self.say(f'({x:.0f}, {y:.0f}) 那里有人，离 {unit} 只有 {self.site.distance(unit, (x, y)):.0f} m，要马上撤离')
         self.watch(uav)
@@ -212,7 +268,7 @@ class StorageMission(Mission):
         """在警戒范围里的，直着退出去；本来就在外面的不动"""
         if not self.inside(uav):
             return
-        way = self.site.way_out(self.danger['unit'], self.at(uav), self.toward, float(self.site.danger['away']) + 2.5)
+        way = self.site.way_out(self.danger['unit'], self.at(uav), self.toward, float(self.site.danger['away']) + 2.5, self.world)
         self.leaving.add(uav)
         self.fly(uav, [waypoint(*way)], 60.0, speed=max(5.0, self.speed))
         self.leaving.discard(uav)
@@ -234,40 +290,59 @@ class StorageMission(Mission):
             self.client.sleep(0.2, 5.0)
 
     def watch(self, uav):
-        """在上风侧远处盯着，至少 watch_time 秒，别的都看完了才走"""
-        unit, moved = self.danger['unit'], False
-        while True:
+        """在上风侧远处盯着，至少 watch_time 秒，别的都看完了才走。先后在两个地方看，认错了舱就把警戒范围改过来"""
+        go = lambda stop: stop is not None and self.fly(uav, [waypoint(*stop.position, stop.yaw)], 120.0, speed=self.speed)
+        for moved in (False, True):
+            unit = self.danger['unit']
             stop = self.site.watch_point(unit, self.toward, self.world)
-            if stop is None or not self.fly(uav, [waypoint(*stop.position, stop.yaw)], 120.0, speed=self.speed):
+            if not go(stop):
                 self.say(f'uav{uav} 到不了盯着看的地方，{unit} 要请人看着')
                 return
-            self.say(f'uav{uav} 在上风侧 {self.site.distance(unit, stop.position):.0f} m 外盯着 {unit}' if self.toward is not None else f'uav{uav} 在 {self.site.distance(unit, stop.position):.0f} m 外盯着 {unit}')
-            began, others = self.client.now(), {}
-            while True:
-                results = self.look(uav, unit, [unit], ['smoke', 'temperature', 'person'], pitch=stop.pitch, state=[self.toward] if self.toward is not None else [])
-                smoke = next((r for r in results if r.task == 'smoke'), None)
-                hot = [r.value for r in results if r.task == 'temperature' and r.level != UNKNOWN and r.kind == 'skin']
-                self.danger['looks'].append((self.client.now(), max(hot, default=NAN), smoke is not None and smoke.level == CRITICAL, smoke))
-                for r in results:
-                    if r.task == 'person':
-                        self.meet(uav, r)
-                if smoke is not None and smoke.level == CRITICAL and smoke.kind == 'smoke' and smoke.item != unit:
-                    others[smoke.item] = others.get(smoke.item, 0) + 1
+            self.say(f'uav{uav} 在{"上风侧 " if self.toward is not None else " "}{self.site.distance(unit, stop.position):.0f} m 外盯着 {unit}')
+            again = self.site.watch_point(unit, self.toward, self.world, stop.position)
+            began, places, wrong = self.client.now(), [[]], None    # places：在每个地方看的几次，烟像从各个舱冒出来的程度
+            while wrong is None:
+                self.stare(uav, unit, stop, places[-1], len(places))
+                if again is not None and len(places[-1]) >= 3:      # 换个地方看，去不了就回来
+                    if go(again):
+                        stop = again
+                        places.append([])
+                    elif not go(stop):
+                        return
+                    again = None
+                    continue
+                if again is None and not moved and len(places[-1]) >= 3:
+                    wrong = self.other(unit, places)
                 with self.lock:
                     working = bool(self.busy - {uav}) or (len(self.uavs) > 1 and any(any(self.allowed(s) for s in self.site.stops(u)) for u in self.left))
-                if (self.client.now() - began > self.watch_time and not working) or self.client.now() - began > 900.0:
-                    return
-                wrong = next((k for k, n in others.items() if n >= 3 and n > 0.6 * len(self.danger['looks'])), None)
-                if wrong and not moved:
-                    break
-                self.client.sleep(2.0)
-            # 近处看的时候认错了舱：烟飘到了别的舱上面
-            self.say(f'从远处看，冒烟的是 {wrong}，不是 {unit}，警戒范围改过来')
-            unit, moved = wrong, True
+                if wrong is None:
+                    if (self.client.now() - began > self.watch_time and not working) or self.client.now() - began > 900.0:
+                        return
+                    self.client.sleep(2.0)
+            self.say(f'换了地方看，冒烟的是 {wrong}，不是 {unit}，警戒范围改过来')
             with self.alarm_lock:
                 self.clear.clear()
                 self.danger.update(unit=wrong, looks=[])
             self.fence_off(uav, wrong)
+
+    def stare(self, uav, unit, stop, likes, place):
+        """盯着看一眼，记下来"""
+        results = self.look(uav, unit, [unit], FAR, pitch=stop.pitch, state=[self.toward] if self.toward is not None else [])
+        smoke = next((r for r in results if r.task == 'smoke'), None)
+        seen = smoke is not None and smoke.level == CRITICAL
+        hot = [r.value for r in results if r.task == 'temperature' and r.level != UNKNOWN and r.kind == 'skin']
+        self.danger['looks'].append(Look(self.client.now(), max(hot, default=NAN), seen, smoke, place))
+        likes.append(dict(zip(self.cabins, smoke.detail)) if seen else {})
+        self.keep(uav, unit, [r for r in results if r.task == 'person'])
+
+    def other(self, unit, places):
+        """几个地方看到的合起来，烟更像是从别的舱冒出来的，就返回那个舱"""
+        total = {}
+        for likes in places:
+            for k in self.cabins:
+                total[k] = total.get(k, 0.0) + sum(v.get(k, 0.0) for v in likes) / len(likes)
+        best = max(total, key=total.get)
+        return best if total[best] > 0.3 * len(places) and total[best] > 1.02 * total.get(unit, 0.0) else None
 
     # ---------- 收尾 ----------
     def wrap_up(self):
@@ -284,7 +359,7 @@ class StorageMission(Mission):
                 r.level, r.kind, r.text = NORMAL, '', f'自己没有冒烟，看到的烟是 {d["unit"]} 的'
             if d is None or not (r.level == CRITICAL and r.kind == 'smoke') and r.item != d['unit']:        # 冒烟的那个舱在下面单独写
                 self.conclude(r)
-        for x, y, uav in self.people:
+        for x, y, uav, _ in self.people:
             near = d is not None and self.site.distance(d['unit'], (x, y)) < reach
             unit = min(self.site.units, key=lambda u: self.site.distance(u, (x, y)))
             r = InspectionResult(uav=uav, area=unit, item='', task='person', level=CRITICAL if near else NOTICE, value=1.0, around=NAN, unit='人', confidence=1.0, detail=[x, y],
@@ -303,13 +378,18 @@ class StorageMission(Mission):
             self.summary.append(f'**看到有烟，看不出来是哪个舱冒的**：看 {"、".join(loose)} 的时候看到的，马上派人核对。' if loose else '没有发现冒烟，也没有哪个舱外面特别热。')
             return
         self.conclude(self.verdict())
-        near = [(x, y) for x, y, _ in self.people if self.site.distance(d['unit'], (x, y)) < reach]
+        near = [(x, y) for x, y, *_ in self.people if self.site.distance(d['unit'], (x, y)) < reach]
         self.summary.append(f'**险情**：{self.titles[d["unit"]]}{d["why"]}。起飞后 {d["at"] - self.start:.0f} s 发现，' + (f'{d["clear"] - d["at"]:.0f} s 以后周围 {float(self.site.danger["away"]):.0f} m 里没有无人机了。' if d['clear'] else ''))
         self.summary.append(self.outcome())
         self.summary.append(f'**{reach:.0f} m 以内有 {len(near)} 个人**，要马上撤离：' + '、'.join(f'({x:.0f}, {y:.0f})' for x, y in near) + '。' if near else f'{reach:.0f} m 以内没有看到人（只看了无人机去过的地方）。')
         self.summary.append('不要自己去开舱门：没有明火也可能爆炸。按站里的应急预案处置。')
         if self.skipped:
             self.summary.append('离得太近、没有看全的舱：' + '、'.join(self.skipped) + '。')
+
+    def rate(self):
+        """盯着看的时候每分钟升多少度。只用最后那个地方看到的：换了地方，看到的是舱的另外几面"""
+        looks = [k for k in self.danger['looks'] if k.place == self.danger['looks'][-1].place]
+        return storage.trend([k.time for k in looks], [k.hot for k in looks])
 
     def outcome(self):
         """盯着看的结果，一句话"""
@@ -318,8 +398,8 @@ class StorageMission(Mission):
         first = f'近处看到外面最热 {max(near):.0f} 度。' if near else ''
         if not d['looks']:
             return first + '没有盯着看成，要请人马上去看着。'
-        times, hot, smoke = [k[0] for k in d['looks']], [k[1] for k in d['looks']], sum(k[2] for k in d['looks'])
-        rate, seen = storage.trend(times, hot), [v for v in hot if v == v]
+        times, hot, smoke = [k.time for k in d['looks']], [k.hot for k in d['looks']], sum(k.smoke for k in d['looks'])
+        rate, seen = self.rate(), [v for v in hot if v == v]
         words = first + f'在远处盯了 {times[-1] - times[0]:.0f} s，看了 {len(times)} 次，' + (f'{smoke} 次有烟' if smoke else '没有再看到烟')
         if seen:
             words += f'，从那边看最热 {max(seen):.0f} 度'
@@ -330,12 +410,11 @@ class StorageMission(Mission):
     def verdict(self):
         """出事的那个舱的结论。detail：起飞后几秒发现、几秒后都退出去了、以后最近到过多近、盯着看了几次、几次有烟、最热几度、每分钟升几度"""
         d = self.danger
-        last = next((k[3] for k in reversed(d['looks']) if k[2] and k[3] is not None), None)
-        hot = [k[1] for k in d['looks'] if k[1] == k[1]] + [r.value for k, r in self.heat.items() if self.site.parts[k].unit == d['unit'] and r.level != UNKNOWN and r.kind == 'skin']
-        rate = storage.trend([k[0] for k in d['looks']], [k[1] for k in d['looks']])
+        last = next((k.result for k in reversed(d['looks']) if k.smoke), None)
+        hot = [k.hot for k in d['looks'] if k.hot == k.hot] + [r.value for k, r in self.heat.items() if self.site.parts[k].unit == d['unit'] and r.level != UNKNOWN and r.kind == 'skin']
         r = InspectionResult(uav=d['uav'], area=d['unit'], item=d['unit'], task='smoke', level=CRITICAL, value=max(hot, default=NAN), around=NAN, unit='度', kind='smoke', confidence=float(last.confidence) if last else 1.0,
                              text=f'{d["why"]}。{self.outcome()}', image=last.image if last else '', close=False,
-                             detail=[float(v) for v in (d['at'] - self.start, (d['clear'] or d['at']) - d['at'], d['closest'], len(d['looks']), sum(k[2] for k in d['looks']), max(hot, default=NAN), rate)])
+                             detail=[float(v) for v in (d['at'] - self.start, (d['clear'] or d['at']) - d['at'], d['closest'], len(d['looks']), sum(k.smoke for k in d['looks']), max(hot, default=NAN), self.rate())])
         r.header.stamp = self.node.get_clock().now().to_msg()
         r.position.x, r.position.y, r.position.z = [float(v) for v in self.site.middle(d['unit'])]
         return r

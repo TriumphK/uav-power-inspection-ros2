@@ -799,11 +799,38 @@ def test_storage_heat():
 
 
 def test_smoke_source():
-    """烟盖住了好几个舱：最上风的那个是冒烟的；不知道风向就挑盖得最多的"""
-    places = {'B4': (36.0, 32.0), 'B5': (46.0, 32.0), 'B6': (56.0, 32.0)}
-    covers = {'B4': 0.02, 'B5': 0.35, 'B6': 0.55}
-    assert storage.source(covers, places, 0.0) == 'B5' and storage.source(covers, places) == 'B6'
-    assert storage.source(covers, places, math.pi) == 'B6' and storage.source({'B4': 0.01}, places, 0.0) is None
+    """照着风向看烟是从哪个舱冒出来的：烟把后面的 B6 盖得更多，也看得出是 B5 冒的；真的风和气象仪差 12 度也行"""
+    s = site('storage_station')
+    roofs, right = s.roofs(), 0
+    for k in range(24):
+        a, wind = 2.0 * np.pi * k / 24, 0.4
+        eye = np.array([46.0 + 28.0 * np.cos(a), 32.0 + 28.0 * np.sin(a), 11.0])
+        yaw, pitch = s.aim(eye, s.middle('B5'))
+        camera = Camera.from_fov(480, 360, 0.873)
+        camera.t, camera.r = eye, yaw_rotation(yaw) @ pitch_rotation(pitch) @ OPTICAL
+        mask = storage.plume(camera, np.array(roofs['B5']) + [1.0, 0.5, 0.0], wind + 0.2, 2.1, 12.0) > 0.4
+        like = storage.source(mask, camera, roofs, wind)
+        right += max(like, key=like.get) == 'B5'
+        assert like['B5'] > 0.3
+    assert right >= 21
+    unsure = storage.source(mask, camera, {k: roofs[k] for k in ('B4', 'B5')})          # 不知道风向也能比
+    assert unsure['B5'] > 0.3
+
+
+def test_bushing_is_not_a_person():
+    """变压器顶上的套管远远看着像半个人；站在旁边、站在后面露出大半身的是真人"""
+    s = site('storage_station')
+    inspector, camera = Inspector(s, SHARE), Camera.from_fov(480, 360, 0.873)
+    eye = np.array([31.4, 21.3, 11.0])
+    yaw, pitch = s.aim(eye, [56.0, 8.0, 4.5])
+    camera.t, camera.r = eye, yaw_rotation(yaw + 0.35) @ pitch_rotation(pitch) @ OPTICAL
+    def box(x, y, low, high, wide=0.3):
+        uv, _ = camera.project([(x, y, low), (x, y, high)])
+        half = 0.5 * wide * camera.fx / float(np.linalg.norm(camera.t - [x, y, low]))
+        return uv[1, 0] - half, uv[1, 1], uv[0, 0] + half, uv[0, 1], 0.6
+    skid = s.units['P3']
+    assert inspector.bushing(camera, box(skid.x + 0.28, skid.y, 2.35, 3.1))
+    assert not inspector.bushing(camera, box(skid.x - 4.5, skid.y + 0.5, 0.0, 1.7)) and not inspector.bushing(camera, box(skid.x + 0.3, skid.y + 3.5, 0.0, 1.7))
 
 
 def test_trend():

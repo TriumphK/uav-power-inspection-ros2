@@ -287,10 +287,11 @@ def test_storage_danger(unit, toward):
     s = site('storage_station.yaml')
     away, center = float(s.danger['away']), s.middle(unit)
     for stop in [k for u in s.near(unit, away) for k in s.stops(u)]:
-        p, q = stop.position, s.way_out(unit, stop.position, toward, away + 2.0)
+        p, q = stop.position, s.way_out(unit, stop.position, toward, away + 2.0, s.map())
         assert s.distance(unit, q) >= away + 1.9 or q == p
         least = min(s.distance(unit, [p[k] + (q[k] - p[k]) * t / 40.0 for k in range(3)]) for t in range(41))
         assert least > min(s.distance(unit, p), away) - 1.0
+        assert min(s.map().margin([p[k] + (q[k] - p[k]) * t / 20.0 for k in range(3)]) for t in range(21)) > 0.4         # 路上没有东西挡着
     world = s.with_danger(unit, s.map())
     stop = s.watch_point(unit, toward, world)
     assert world.margin(stop.position) > 0.5 and s.visible(unit, stop.position) > 0.7
@@ -298,6 +299,17 @@ def test_storage_danger(unit, toward):
         assert (stop.position[0] - center[0]) * math.cos(toward) + (stop.position[1] - center[1]) * math.sin(toward) < 0.0
     assert world.weave and world.margin([center[0], center[1], 39.0]) < 0.0
     assert all(world.margin([p.position[0], p.position[1], 1.0]) > 0.3 for p in s.pads)
+
+
+def test_storage_scout():
+    """去远处的舱，路上先停下来往前看；最后一次离它 28 m；离得近的不用停"""
+    s, world = site('storage_station.yaml'), None
+    world = s.map()
+    stops = s.scout([-18.0, 8.0, 8.0], 'B6', world)
+    assert [round(s.distance('B6', k.position)) for k in stops] == [56, 28]
+    for k in stops:
+        assert world.margin(k.position) > 0.5 and math.cos(k.yaw - math.atan2(32.0 - k.position[1], 56.0 - k.position[0])) > 0.999 and 0.15 < k.pitch < 0.4
+    assert len(s.scout([-18.0, 8.0, 8.0], 'A2', world)) == 1 and s.scout([39.0, 38.0, 8.0], 'B6', world) == []
 
 
 def test_map_file(tmp_path):

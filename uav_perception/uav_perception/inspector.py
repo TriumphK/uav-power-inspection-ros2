@@ -87,7 +87,7 @@ class Inspector:
         out = []
         for task in tasks:
             if task == 'person':
-                out.append(self.person(frames))
+                out.append(self.person(self.on_cabin(frames, items[0]) if self.site.kind == 'storage' and items and items[0] in self.site.units else frames))
                 continue
             if task == 'module':
                 out += self.close_modules(frames, items)
@@ -320,6 +320,20 @@ class Inspector:
         k = b.fx / a.fx
         return [((x0 - a.cx) * k + b.cx - 3, (y0 - a.cy) * k + b.cy - 3, (x1 - a.cx) * k + b.cx + 3, (y1 - a.cy) * k + b.cy + 3) for x0, y0, x1, y1, _ in self.crowd(frame.color)]
 
+    def bushing(self, camera, box):
+        """这个“人”其实是不是变压器顶上的套管：远远看着像半个人，又是热的。框在变压器顶上，又比站在那里的人矮一大截，就是"""
+        if self.site.kind != 'storage':
+            return False
+        x, y = person.locate(camera, box)
+        uv, depth = camera.project([(x, y, 1.7), (x, y, 0.0)])
+        if (depth < 1.0).any() or box[3] - box[1] > 0.7 * float(np.hypot(*(uv[1] - uv[0]))):
+            return False
+        for top in self.site.tops():
+            uv, depth = camera.project(top)
+            if (depth > 1.0).all() and cv2.pointPolygonTest(cv2.convexHull(uv.astype(np.float32)), (0.5 * float(box[0] + box[2]), 0.5 * float(box[1] + box[3])), True) > -3.0:
+                return True
+        return False
+
     def cabin_heat(self, frames, unit, _=()):
         """一个舱朝着相机的几块地方各多少度。热不热要和别的舱比，由巡检任务判断"""
         looks, wanted, shrink = {}, {}, self.rules('storage')['shrink']
@@ -373,23 +387,27 @@ class Inspector:
         return out
 
     def smoke(self, frames, unit, state=()):
-        """有没有烟、是哪个舱冒的。state[0] 是风往哪边吹 rad，不知道就不写"""
+        """
+            有没有烟、是哪个舱冒的。state[0] 是风往哪边吹 rad，不知道就不写
+            ---kind：smoke 看得出是哪个舱（写在 item 里），drift 看不准。detail 是像从各个电池舱冒出来的程度，按站点里的先后
+        """
         if self.smoke_net is None:
             self.smoke_net = storage.SmokeNet(self.model('smoke.onnx'))
         rules, looks = self.rules('storage')['smoke'], []
-        for f in frames:
-            mask, sure = storage.find_smoke(self.smoke_net(f.color), f.camera, rules)
-            covers = {k: storage.covered(mask, f.camera, self.site.solids(k)) for k, u in self.site.units.items() if u.kind == 'cabin' and self.site.distance(k, f.camera.t) < 45.0} if mask.any() else {}
-            looks.append((mask, sure, covers, f))
+        for f in self.on_cabin(frames, unit):
+            looks.append((*storage.find_smoke(self.smoke_net(f.color), f.camera, rules), f))
         seen = [k for k in looks if k[1] > 0.0]
         center = tuple(self.site.middle(unit))
         if not seen:
             return [Finding(unit, 'smoke', NORMAL, 0.0, unit='%', text='没有烟', position=center)]
-        mask, sure, _, f = max(seen, key=lambda k: k[1])
-        covers = {k: float(np.mean([s[2].get(k, 0.0) for s in seen])) for k in self.site.units}
-        where = storage.source(covers, {k: (u.x, u.y) for k, u in self.site.units.items()}, float(state[0]) if len(state) else None)
-        finding = Finding(where or unit, 'smoke', CRITICAL, 100.0 * covers.get(where, 0.0), unit='%', text='在冒烟' if where else '有烟，看不出来是哪个舱冒的', confidence=sure,
-                          position=tuple(self.site.middle(where or unit)), picture=storage.draw_smoke(f.color, mask, sure), kind='smoke' if where else 'drift')
+        mask, sure, f = max(seen, key=lambda k: k[1])
+        scores = [storage.source(m, g.camera, self.site.roofs(), float(state[0]) if len(state) else None) for m, _, g in seen]
+        like = {k: float(np.mean([s[k] for s in scores])) for k in scores[0]}
+        where = max(like, key=like.get)
+        if like[where] < rules['like'] or self.site.distance(where, f.camera.t) > rules['far']:         # 都不像，或者太远了，要飞近一点看
+            where = None
+        finding = Finding(where or unit, 'smoke', CRITICAL, 100.0 * max(like.values()), unit='%', text='在冒烟' if where else '有烟，看不准是哪个舱冒的', confidence=sure,
+                          position=tuple(self.site.middle(where or unit)), picture=storage.draw_smoke(f.color, mask, sure), kind='smoke' if where else 'drift', detail=tuple(like.values()))
         if 2 * len(seen) <= len(looks):
             finding.level, finding.text = UNKNOWN, '有一张图上像是有烟，要再看一次'
         return [finding]
@@ -508,7 +526,7 @@ class Inspector:
             found = []
             for box in self.crowd(f.color):
                 x, y = person.locate(f.camera, box)
-                if f.celsius is not None and not self.warm(f, box, (x, y)):
+                if self.bushing(f.camera, box) or f.celsius is not None and not self.warm(f, box, (x, y)):
                     continue        # 不热的不是真人
                 found.append((x, y, box))
             if picture is None or len(found) > len(best):
