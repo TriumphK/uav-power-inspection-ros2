@@ -23,6 +23,7 @@ from uav_inspection.storage_mission import StorageMission
 from uav_inspection.turbine_mission import Spot, TurbineMission, holes
 from uav_inspection.yard_mission import YardMission
 from uav_interfaces.msg import InspectionResult, UavState
+from uav_interfaces.srv import UavCommand
 from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS, UNKNOWN
 from uav_sites import load_site
 
@@ -615,6 +616,19 @@ def test_yard_looks_clash(yard):
     yard.results, yard.answers = [], {('1311-C', 'switch'): [(NORMAL, 15.0, (14.0, 16.0)), (NORMAL, 1.0, (1.0, 1.0)), (NORMAL, 16.0, (16.0, 16.0))]}
     found = visit(yard, '131')['1311-C', 'switch']
     assert found.level == SERIOUS and found.value == pytest.approx(16.0) and '换到另一边看是' in found.text
+    # 两次都有问题、角度差得多：有一次看错了，也听第三次的，不能就按第二次的写
+    turned = lambda *angles: {('1311-C', 'switch'): [(NORMAL, v, (v, v)) for v in angles]}
+    yard.results, yard.answers = [], turned(14.0, 90.0, 13.0)
+    found = visit(yard, '131')['1311-C', 'switch']
+    assert found.level == SERIOUS and found.value == pytest.approx(13.0) and '对不上' in found.text
+    yard.results, yard.answers = [], turned(14.0, 90.0, 89.0)
+    assert visit(yard, '131')['1311-C', 'switch'].level == CRITICAL
+    yard.results, yard.answers = [], turned(14.0, 90.0, 50.0)           # 三次都不一样：按最严重的写，要核对
+    found = visit(yard, '131')['1311-C', 'switch']
+    assert found.level == CRITICAL and '三次看的都不一样' in found.text
+    yard.results, yard.answers = [], {joint: [110.0, 62.0, 108.0]}      # 两次都热、差得多：第三次说的是第一次对
+    found = visit(yard, '131')[joint]
+    assert found.value == pytest.approx(108.0) and '被挡住' in found.text
 
 
 def test_yard_find_dial(yard):
@@ -670,7 +684,8 @@ class Sky:
         pads = {p.name: p.position for p in site.pads}
         self.t, self.lock, self.reference = 0.0, threading.Lock(), None
         self.states = {u: SimpleNamespace(position=Point(x=pads[f'H{u}'][0], y=pads[f'H{u}'][1], z=8.0), mode=UavState.HOLD, mode_name='') for u in uavs}
-        self.going, self.targets = {}, []
+        self.pads = {u: Point(x=pads[f'H{u}'][0], y=pads[f'H{u}'][1], z=8.0) for u in uavs}
+        self.going, self.targets, self.orders = {}, [], []
 
     def now(self):
         return self.t
@@ -691,6 +706,8 @@ class Sky:
                     if f.reached >= len(f.points):
                         f.done = f.success = True
                         del self.going[u]
+                        if self.states[u].mode == UavState.RETURN:
+                            self.states[u].mode = UavState.LANDED
 
     def wait(self, condition, timeout, wall=1e9):
         end = self.t + timeout
@@ -719,12 +736,20 @@ class Sky:
                 flight.done, flight.message = True, '被叫停了'
 
     def command(self, uav, command, **_):
-        self.states[uav].mode = UavState.LANDED
+        """返航：直着飞回自己的停机坪，到了就算落地。停在原地：正在返航的也停"""
+        with self.lock:
+            self.going.pop(uav, None)
+            self.states[uav].mode = UavState.HOLD if command == UavCommand.Request.HOLD else UavState.RETURN
+            if command == UavCommand.Request.HOME:
+                self.going[uav] = SimpleNamespace(points=[SimpleNamespace(position=self.pads[uav])], reached=0, speed=5.0, done=False, success=False, message='')
+        self.orders.append((self.t, uav, command))
         return True, ''
 
     def home(self, uavs=()):
-        for u in uavs:
-            self.states[u].mode = UavState.LANDED
+        with self.lock:
+            for u in uavs:
+                self.going.pop(u, None)
+                self.states[u].mode = UavState.LANDED
         return True, ''
 
     def form(self, *_, **__):
@@ -845,6 +870,39 @@ def test_storage_retreat_again():
     assert not any('还没有退出去' in line for _, line in m.log)
 
 
+def test_storage_called_back():
+    """报警的时候已经在返航的那架：返航的路是按原来的地图定的，会从警戒范围里穿过去。要叫停、退出去、换了地图再回去"""
+    seen = []
+
+    def prepare(m):
+        alarm = m.alarm
+
+        def late(uav, unit, why, like):
+            other = next(u for u in m.uavs if u != uav)
+            m.client.stop(other, m.client.going.get(other))
+            m.left, m.blind[other] = [], 1          # 让它自己先回去
+            m.client.wait(lambda: m.client.mode(other) == UavState.RETURN, 60.0)
+            p = m.client.states[other].position
+            p.x, p.y = 40.0, 30.0                   # 正飞在警戒范围里
+            seen.append(other)
+            alarm(uav, unit, why, like)
+        m.alarm = late
+    m, found = storage_of(2, smoke='B6', far=True, prepare=prepare)
+    d, other = m.danger, seen[0]
+    orders = [(t, c) for t, u, c in m.client.orders if u == other]
+    assert [c for _, c in orders] == [UavCommand.Request.HOME, UavCommand.Request.HOLD, UavCommand.Request.HOME] and orders[2][0] >= d['clear']
+    out = [p for t, u, p in m.client.targets if u == other and d['at'] <= t <= d['clear']]
+    assert out and all(m.site.distance('B6', (p.x, p.y)) >= float(m.site.danger['away']) for p in out)
+    assert 0.0 < d['clear'] - d['at'] < 25.0 and not any('还没有退出去' in line for _, line in m.log)
+
+
+def test_storage_called_off():
+    """正要去看的那一段因为险情被叫停了，不是飞不到：都退好以后接着去看，不能少看一个角"""
+    for _ in range(3):
+        m, found = storage_of(3, smoke='B6', far=True)
+        assert all(m.done[u] == {0, 1} for u in m.site.units if all(m.allowed(s) for s in m.site.stops(u)))
+
+
 def test_storage_wind_unknown():
     """不知道风向也一样：退出去、换两个地方盯着看、写报告"""
     m, found = storage_of(2, hot={'B6-south': 82.0}.items(), smoke='B6', toward=None, people=[(53.6, 28.4)])
@@ -877,27 +935,51 @@ def test_storage_false_smoke():
     assert all(r.level == NORMAL for (k, t), r in found.items() if t == 'smoke' and k != 'B4')
 
 
-def test_storage_wrong_cabin():
-    """报警的时候认错了舱：换一个地方看就看得出是 B6 不是 B5，警戒范围跟着改过来，结论写在 B6 上"""
+def test_storage_two_suspects():
+    """报警的时候分不清是 B5 还是 B6：两个都围起来；换一个地方看，看出来是 B6，再缩小，原来去不了的舱接着看完，结论写在 B6 上"""
     s = site_of('storage_station')
-    first = s.watch_point('B5', 0.0, s.map())
-    second = s.watch_point('B5', 0.0, s.map(), first.position).position
+    first = s.watch_point(['B5', 'B6'], 0.0, s.map())
+    second = s.watch_point(['B5', 'B6'], 0.0, s.map(), first.position).position
     m, found = storage_of(3, smoke='B6', far=True, like=lambda eye: {'B5': 0.3, 'B6': 0.7} if math.dist(eye, second) < 1.0 else {'B5': 0.6, 'B6': 0.55})
-    assert m.danger['unit'] == 'B6' and found['B6', 'smoke'].level == CRITICAL and m.danger['looks']
+    d, away = m.danger, float(m.site.danger['away'])
+    small = next(t for t, line in m.log if '警戒范围缩小' in line)
+    assert d['unit'] == 'B6' and d['units'] == ['B6'] and d['sure'] and found['B6', 'smoke'].level == CRITICAL
+    assert any('也可能是 B6' in line for _, line in m.log) and (('B5', 'smoke') not in found or found['B5', 'smoke'].level == NORMAL)
+    assert all(min(m.site.distance(u, (p.x, p.y)) for u in ('B5', 'B6')) >= away for t, _, p in m.client.targets if d['clear'] < t < small)
+    opened = [u for u in m.site.units if any(m.site.distance('B5', k.position) < away + 1.0 < m.site.distance('B6', k.position) for k in m.site.stops(u))]
+    assert opened and all(k in m.done[u] for u in opened for k, stop in enumerate(m.site.stops(u)) if m.allowed(stop))
+
+
+def test_storage_never_sure():
+    """换了地方看还是分不清：两个都围着，报告里两个都写，不能只说一个"""
+    m, found = storage_of(2, smoke='B6', far=True, like=lambda eye: {'B5': 0.6, 'B6': 0.62})
+    assert m.danger['units'] == ['B6', 'B5'] and found['B6', 'smoke'].level == CRITICAL and found['B5', 'smoke'].level == UNKNOWN
+    assert '也可能是 B5' in m.summary[0] and '分不清' in found['B5', 'smoke'].text
+
+
+def test_storage_wrong_cabin():
+    """报警的时候认错了舱，真的那个也没有围起来：换一个地方看就看得出是 B6 不是 B5，警戒范围跟着改过来，结论写在 B6 上"""
+    s = site_of('storage_station')
+    first = s.watch_point(['B5'], 0.0, s.map())
+    second = s.watch_point(['B5'], 0.0, s.map(), first.position).position
+    m, found = storage_of(3, smoke='B6', far=True, like=lambda eye: {'B5': 0.1, 'B6': 0.9} if math.dist(eye, second) < 1.0 else {'B5': 0.6, 'B6': 0.4})
+    assert m.danger['unit'] == 'B6' and found['B6', 'smoke'].level == CRITICAL and m.danger['looks'] and any('警戒范围改过来' in line for _, line in m.log)
     assert found.get(('B5', 'smoke')) is None or found['B5', 'smoke'].level != CRITICAL
     assert all(m.site.distance('B6', (p.x, p.y)) >= float(m.site.danger['away']) for t, _, p in m.client.targets if t > m.danger['clear'])
 
 
-def test_storage_other_cabin():
-    """认是哪个舱：看不到烟的几次不算；外面特别热的那个就是它，不用改"""
+def test_storage_which_cabin():
+    """认是哪个舱：看不到烟的几次不算；外面特别热的那个就是它，不用改；像的程度差得不多的先都围起来，最多三个"""
     m = StorageMission(MagicMock(), site_of('storage_station'), [1], 22.0, 0.0)
     look = lambda hot: SimpleNamespace(hot=hot)
     likes = lambda **v: {k: v.get(k, 0.1) for k in m.cabins}
     m.danger = {'unit': 'B4', 'why': '在冒烟', 'like': likes(B4=0.45, B3=0.35), 'looks': [look(math.nan), look(28.0)]}
-    assert m.other('B4', [[likes(B3=0.6, B4=0.3)] * 3, [{}, {}, {}]]) == 'B3'
-    assert m.other('B4', [[{}, {}, {}], [{}, {}, {}]]) is None and m.other('B4', [[likes(B4=0.6, B3=0.55)] * 3, [{}]]) is None
+    assert m.which([[likes(B3=0.6, B4=0.3)] * 3, [{}, {}, {}]])[0] == 'B3'
+    assert m.which([[{}, {}, {}], [{}, {}, {}]])[0] == 'B4' and m.which([[likes(B4=0.6, B3=0.55)] * 3, [{}]])[0] == 'B4'
     m.danger['looks'].append(look(75.0))
-    assert m.other('B4', [[likes(B3=0.6, B4=0.3)] * 3, [{}, {}, {}]]) is None
+    assert m.which([[likes(B3=0.6, B4=0.3)] * 3, [{}, {}, {}]]) == ('B4', {})
+    assert m.suspects('B4', likes(B4=0.5, B3=0.36, B5=0.34)) == ['B4', 'B3'] and m.suspects('B4', {}) == ['B4']
+    assert m.suspects('B4', likes(B4=0.5, B3=0.4, B5=0.45, B2=0.38)) == ['B4', 'B5', 'B3']
 
 
 def test_storage_vague_door():

@@ -141,11 +141,18 @@ def center_dial(gray, u, v, radius):
     return m['m10'] / m['m00'] + x0, m['m01'] / m['m00'] + y0, size + 0.5, white
 
 
-def plain_part(gray, u, v, radius):
-    """表盘里面有几成是白的。真的表盘除了数字、指针都是白的，有九成；地上的石子碰巧像个白圆，里面却是花的"""
+def is_dial(gray, u, v, radius, rules):
+    """
+        找到的白圆是不是表盘：里面除了数字、指针都是白的，圆心有指针的轴，四周一圈表壳是暗的（八份里允许有一份不暗）
+        ---地上的石子、两根瓷柱中间的空当，碰巧也像个白圆，还能“读”出数来；这三样凑不齐
+    """
     y, x = np.mgrid[:gray.shape[0], :gray.shape[1]]
-    face = gray[np.hypot(x - u, y - v) < 0.65 * radius].astype(np.float32)
-    return float((face > 0.8 * np.percentile(face, 70)).mean())
+    r, a = np.hypot(x - u, y - v) / radius, np.arctan2(y - v, x - u)
+    face = gray[r < 0.65].astype(np.float32)
+    white = float(np.percentile(face, 70))
+    part = np.where((r > 1.02) & (r < 1.10), np.floor((a + math.pi) / (2.0 * math.pi) * 8.0).clip(0, 7), -1.0)
+    rim = sorted(float(np.median(gray[part == k])) for k in range(8))
+    return float((face > 0.8 * white).mean()) >= rules['face'] and float(np.median(gray[r < 0.07])) <= rules['hub'] * white and rim[-2] <= rules['rim'] * white
 
 
 def find_needle(red, u, v, radius, white, start, sweep):
@@ -193,8 +200,8 @@ def read_meter(image, camera, meter, scale, rules):
     flat = flatten(image, camera, center, right, up, 1.7 * size, DOTS)
     half, gray = 0.5 * len(flat), cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY)
     found = center_dial(gray, half - 0.5, half - 0.5, 0.93 * size * DOTS)
-    if found is not None and plain_part(gray, *found[:3]) < rules['face']:
-        return out                      # 里面一块亮一块暗：是石子、草地，不是表盘
+    if found is not None and not is_dial(gray, *found[:3], rules):
+        return out
     if found is not None:
         center = center + (found[0] + 0.5 - half) / DOTS * right - (found[1] + 0.5 - half) / DOTS * up
     at = camera.project([center])[0][0]

@@ -10,9 +10,10 @@ from rclpy.qos import QoSProfile
 from uav_fleet.fleet_client import FleetClient, waypoint
 from uav_interfaces.msg import InspectionResult, UavState
 from uav_interfaces.srv import Inspect, Scan
-from uav_perception.thermal import LEVEL_TITLES, NORMAL, UNKNOWN
+from uav_perception.thermal import CRITICAL, LEVEL_TITLES, NORMAL, NOTICE, SERIOUS, UNKNOWN
 
 NAN = float('nan')
+RANK = {NORMAL: 0, UNKNOWN: 1, NOTICE: 2, SERIOUS: 3, CRITICAL: 4}      # 哪个更严重。没看清的比正常的要紧
 FLYING = (UavState.HOLD, UavState.FLY, UavState.FORMATION, UavState.TASK, UavState.REJOIN)      # 在天上、可以派任务的
 
 

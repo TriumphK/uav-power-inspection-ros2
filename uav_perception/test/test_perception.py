@@ -770,6 +770,25 @@ def dial_view(s, name, value, turn=0.0):
     return Frame(np.clip(image, 0, 255).astype(np.uint8), guess)
 
 
+def test_not_a_dial():
+    """石子、两根瓷柱中间的空当，碰巧像个白圆：圆心没有轴、四周不是一圈暗的，就不是表盘"""
+    s, rng = site('substation_110kv'), np.random.default_rng(6)
+    scale, rules = s.scales['level'], rules_of('yard')
+    size = 300
+    y, x = np.mgrid[:size, :size]
+    r = np.hypot(x - 150, y - 150) / 100.0
+    real = cv2.cvtColor(cv2.resize(dial(scale, 5.9, 216), (216, 216)), cv2.COLOR_BGR2GRAY)
+    face = np.full((size, size), 30, np.uint8)
+    face[42:258, 42:258] = real
+    assert yard.is_dial(face, 149.5, 149.5, 0.93 * 108, rules)
+    gravel = np.clip(cv2.GaussianBlur(rng.normal(150.0, 90.0, (size, size)).astype(np.float32), (0, 0), 3.0), 0, 255)
+    plain = np.full((size, size), 170.0)
+    gap = np.where(np.abs(x - 150) < 100, 180.0, 40.0)          # 两边暗，上下不暗
+    ring = np.where(r < 1.0, 180.0, 40.0)                       # 一圈暗的，但是圆心没有轴
+    for picture in (gravel, plain, gap, ring):
+        assert not yard.is_dial(picture.astype(np.uint8), 150.0, 150.0, 100.0, rules)
+
+
 def test_meter_not_sure():
     """两张图读出来差得多、看到的更像是旁边那一相的表，都不算读出来"""
     s = site('substation_110kv')

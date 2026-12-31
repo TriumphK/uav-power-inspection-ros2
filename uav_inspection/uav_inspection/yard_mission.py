@@ -1,7 +1,7 @@
 import math
 
 from uav_fleet.fleet_client import waypoint
-from uav_inspection.mission import Mission
+from uav_inspection.mission import RANK, Mission
 from uav_inspection.share import share
 from uav_perception import yard
 from uav_perception.thermal import CRITICAL, NORMAL, UNKNOWN, judge_clamp
@@ -129,7 +129,8 @@ class YardMission(Mission):
         """
             站到另一边再看一次。两次都看清了的，听第二次的，说法不一样时写明白
             ---刀闸两次都没看清的，再换个地方看第三次
-            ---第一次有问题、第二次没有，数又差得多的，也看第三次：多半是有一边被挡住了，不能就当成正常
+            ---第二次看着没有第一次严重、数又差得多的，也看第三次：多半是有一边被挡住了，不能就当成正常。
+               刀闸的角度从哪边看都该一样，差得多就是有一次看错了，不管哪一次严重都看第三次
         """
         self.say(f'uav{uav} 换到另一边，再看一次 {"、".join(dict.fromkeys(r.item for r in first if r.level != NORMAL))}')
         second = {(r.item, r.task): r for r in self.judge(self.see(uav, bay, self.site.elsewhere(stop)))}
@@ -139,7 +140,7 @@ class YardMission(Mission):
             if s is None or s.level == UNKNOWN:
                 out.append(s if s is not None and self.agree(r, s) else r)
                 continue
-            if r.level not in (NORMAL, UNKNOWN) and s.level == NORMAL and abs(r.value - s.value) > APART.get(r.task, 0.0):
+            if r.level != UNKNOWN and abs(r.value - s.value) > APART.get(r.task, math.inf) and (r.task == 'switch' or RANK[r.level] > RANK[s.level]):
                 clash[len(out)] = r, s
             elif r.level not in (UNKNOWN, s.level):
                 s.text += f'（第一次看是：{r.text}）'
@@ -158,16 +159,25 @@ class YardMission(Mission):
 
     @staticmethod
     def settle(r, s, t):
-        """第一次 r 有问题，换到另一边 s 没有：听第三次 t 的。三次里只有一次有问题，也不写正常，要人去核对"""
+        """
+            第一次 r、换到另一边的 s 差得多：听第三次 t 的，它和哪一次一样，哪一次就看对了
+            ---三次里只有一次有问题，也不写正常；三次都不一样的，按最严重的写。都要人去核对
+        """
+        worst, other = (r, s) if RANK[r.level] >= RANK[s.level] else (s, r)
         if t is None or t.level == UNKNOWN:
-            r.text += f'（换到另一边看是：{s.text}，要核对）'
-            return r
+            worst.text += f'（{"换到另一边" if worst is r else "第一次"}看是：{other.text}，要核对）'
+            return worst
         t.close = True
         if t.level == NORMAL:
-            t.level, t.text = UNKNOWN, f'三次里有一次是：{r.text}；另外两次是：{t.text}。要人去核对'
-        else:
-            t.text += f'（换到另一边看是：{s.text}，多半是被挡住了）'
-        return t
+            t.level, t.text = UNKNOWN, f'三次里有一次是：{worst.text}；最后一次是：{t.text}。要人去核对'
+            return t
+        same, odd = (r, s) if abs(t.value - r.value) <= abs(t.value - s.value) else (s, r)
+        if abs(t.value - same.value) <= APART[r.task]:
+            t.text += f'（{"换到另一边" if odd is s else "第一次"}看是：{odd.text}，' + ('多半是被挡住了）' if r.task == 'temperature' else '和另外两次对不上）')
+            return t
+        worst = max((r, s, t), key=lambda k: RANK[k.level])
+        worst.text += '（三次看的都不一样：' + '；'.join(f'{k.value:.0f} 度' for k in (r, s, t)) + '，要核对）'
+        return worst
 
     def agree(self, r, s):
         """刀闸：从两边看都不大清楚，但是看出来的角度一样，也算看清了，取平均，记在第二次的结果上"""
