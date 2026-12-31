@@ -143,14 +143,14 @@ class StorageMission(Mission):
                 return
             results = self.see(uav, unit, stop, FAR)
             self.keep(uav, unit, [r for r in results if r.task == 'person'])
-            if self.act(uav, results) or self.blind[uav]:       # 前面有没有烟不知道，不能再往前
+            if self.act(uav, results, stop) or self.blind[uav]:     # 前面有没有烟不知道，不能再往前
                 return
 
-    def act(self, uav, results):
-        """看到的要是险情，马上处理。看到有烟、看不准是哪个舱的，先飞到最像的那个舱的上风侧再看一眼。返回有没有报警"""
+    def act(self, uav, results, stop):
+        """站在 stop 看到的要是险情，马上处理。看到有烟、看不准是哪个舱的，先飞到最像的那个舱的上风侧再看一眼。返回有没有报警"""
         why = self.trouble(results)
         if why:
-            self.alarm(uav, *why)
+            self.alarm(uav, *why, stop)
             return True
         r = next((r for r in results if r.task == 'smoke' and r.level == CRITICAL and r.kind == 'drift'), None)
         if r is None:
@@ -180,7 +180,7 @@ class StorageMission(Mission):
                 return False
         finally:
             self.chasing = None
-        self.alarm(uav, *why)
+        self.alarm(uav, *why, stop)
         return True
 
     def visit(self, uav, unit):
@@ -196,7 +196,7 @@ class StorageMission(Mission):
                 continue
             self.done[unit].add(k)
             self.keep(uav, unit, results)
-            self.act(uav, results)
+            self.act(uav, results, stop)
         with self.lock:
             self.visiting.pop(uav, None)
             if self.blind[uav] and len(self.done[unit]) == before:      # 一眼都没有看成，放回去让别的来看
@@ -294,11 +294,12 @@ class StorageMission(Mission):
                 return self.site.parts[r.item].unit, f'外面有 {r.value:.0f} 度', {}
         return None
 
-    def suspects(self, unit, like):
-        """先把哪几个舱围起来：最像的那个，还有像的程度差得不多、分不清的"""
+    def suspects(self, unit, like, stop):
+        """先把哪几个舱围起来：最像的那个；它上风侧紧挨着、又不在画面里的（烟是从那里飘过来的也说不定）；像的程度差得不多、分不清的"""
         rules = self.site.danger['suspect']
+        hidden = self.site.unseen_source(unit, stop.position, stop.yaw, self.toward) if like else []
         others = sorted((k for k in like if k != unit and like[k] >= float(rules['share']) * like.get(unit, 0.0)), key=lambda k: -like[k])
-        return [unit] + others[:int(rules['most']) - 1]
+        return list(dict.fromkeys([unit] + hidden + others))[:int(rules['most'])]
 
     def named(self):
         return '、'.join(self.danger['units'])
@@ -307,9 +308,9 @@ class StorageMission(Mission):
         """这一架还在警戒范围里吗"""
         return self.off(self.at(uav)) < float(self.site.danger['away'])
 
-    def alarm(self, uav, unit, why, like):
-        """报警。别的那架已经报过同一件事的，跟着退就行"""
-        units = self.suspects(unit, like)
+    def alarm(self, uav, unit, why, like, stop):
+        """报警，stop 是在哪里看到的。别的那架已经报过同一件事的，跟着退就行"""
+        units = self.suspects(unit, like, stop)
         with self.alarm_lock:
             if self.danger is not None:
                 return self.step_aside(uav)

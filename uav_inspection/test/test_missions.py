@@ -763,7 +763,7 @@ def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drif
     """
         储能站任务，飞行和识别都是假的：站在哪里就看到哪里该看到的。far：30 m 以内就看得出冒烟、特别热，不然要走近了才看得出
         ---drift 是看着有烟、看不准是谁的舱，写 B4-south 就只有从南边看才像
-        ---like(眼睛在哪里) 给出烟像从各个舱冒出来的程度 {舱: 0 到 1}，最像的那个离得比 45 m 还远就是看不准。vague 是第一次看不清门的舱
+        ---like 是烟像从各个舱冒出来的程度 {舱: 0 到 1}：(报警时、盯着看的第一个地方, 换的第二个地方)。最像的那个离得比 45 m 还远就是看不准。vague 是第一次看不清门的舱
         ---dead(几号机, 任务) 是相机坏了没有，foggy 是图拍到了、但是连舱都看不清
     """
     node = MagicMock()
@@ -803,8 +803,9 @@ def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drif
             if not seen and (smoke or s.distance(unit, eye) < 13.0) and (unit in drift or f'{unit}-south' in drift and eye[1] < s.units[unit].y):
                 x.level, x.kind = CRITICAL, 'drift'
             if like is not None and s.distance(smoke, eye) < 60.0:
-                x.level, x.detail = CRITICAL, [like(eye).get(k, 0.0) for k in m.cabins]
-                x.item = max(m.cabins, key=lambda k: like(eye).get(k, 0.0))
+                now = like[m.danger is not None and len(m.danger['looks']) >= 3]
+                x.level, x.detail = CRITICAL, [now.get(k, 0.0) for k in m.cabins]
+                x.item = max(m.cabins, key=lambda k: now.get(k, 0.0))
                 x.kind = 'smoke' if s.distance(x.item, eye) < 45.0 else 'drift'
             out.append(x)
         if 'person' in tasks:
@@ -877,7 +878,7 @@ def test_storage_called_back():
     def prepare(m):
         alarm = m.alarm
 
-        def late(uav, unit, why, like):
+        def late(uav, unit, why, like, stop):
             other = next(u for u in m.uavs if u != uav)
             m.client.stop(other, m.client.going.get(other))
             m.left, m.blind[other] = [], 1          # 让它自己先回去
@@ -885,7 +886,7 @@ def test_storage_called_back():
             p = m.client.states[other].position
             p.x, p.y = 40.0, 30.0                   # 正飞在警戒范围里
             seen.append(other)
-            alarm(uav, unit, why, like)
+            alarm(uav, unit, why, like, stop)
         m.alarm = late
     m, found = storage_of(2, smoke='B6', far=True, prepare=prepare)
     d, other = m.danger, seen[0]
@@ -922,7 +923,7 @@ def test_storage_look_ahead():
 
 def test_storage_unclear_smoke_from_far():
     """很远就看到有烟、看不准是哪个舱的：先飞到最像的那个舱的上风侧看清楚，再报警"""
-    m, found = storage_of(1, smoke='B6', like=lambda eye: {'B6': 0.6, 'B5': 0.4})
+    m, found = storage_of(1, smoke='B6', like=[{'B6': 0.6, 'B5': 0.4}] * 2)
     assert m.danger['unit'] == 'B6' and m.chasing is None and m.chased == {'B6'}
     first = [p for t, _, p in m.client.targets if t < m.danger['at']][-1]
     assert m.site.distance('B6', (first.x, first.y)) == pytest.approx(28.0) and first.x < 56.0
@@ -936,33 +937,27 @@ def test_storage_false_smoke():
 
 
 def test_storage_two_suspects():
-    """报警的时候分不清是 B5 还是 B6：两个都围起来；换一个地方看，看出来是 B6，再缩小，原来去不了的舱接着看完，结论写在 B6 上"""
-    s = site_of('storage_station')
-    first = s.watch_point(['B5', 'B6'], 0.0, s.map())
-    second = s.watch_point(['B5', 'B6'], 0.0, s.map(), first.position).position
-    m, found = storage_of(3, smoke='B6', far=True, like=lambda eye: {'B5': 0.3, 'B6': 0.7} if math.dist(eye, second) < 1.0 else {'B5': 0.6, 'B6': 0.55})
+    """报警的时候分不清是 B5 还是 B6：都围起来；换一个地方看，看出来是 B6，再缩小，原来去不了的舱接着看完，结论写在 B6 上"""
+    m, found = storage_of(3, smoke='B6', far=True, like=({'B5': 0.6, 'B6': 0.55}, {'B5': 0.3, 'B6': 0.7}))
     d, away = m.danger, float(m.site.danger['away'])
     small = next(t for t, line in m.log if '警戒范围缩小' in line)
     assert d['unit'] == 'B6' and d['units'] == ['B6'] and d['sure'] and found['B6', 'smoke'].level == CRITICAL
-    assert any('也可能是 B6' in line for _, line in m.log) and (('B5', 'smoke') not in found or found['B5', 'smoke'].level == NORMAL)
+    assert any('险情！' in line and '也可能是' in line and 'B6' in line for _, line in m.log) and (('B5', 'smoke') not in found or found['B5', 'smoke'].level == NORMAL)
     assert all(min(m.site.distance(u, (p.x, p.y)) for u in ('B5', 'B6')) >= away for t, _, p in m.client.targets if d['clear'] < t < small)
     opened = [u for u in m.site.units if any(m.site.distance('B5', k.position) < away + 1.0 < m.site.distance('B6', k.position) for k in m.site.stops(u))]
     assert opened and all(k in m.done[u] for u in opened for k, stop in enumerate(m.site.stops(u)) if m.allowed(stop))
 
 
 def test_storage_never_sure():
-    """换了地方看还是分不清：两个都围着，报告里两个都写，不能只说一个"""
-    m, found = storage_of(2, smoke='B6', far=True, like=lambda eye: {'B5': 0.6, 'B6': 0.62})
+    """换了地方看还是分不清：都围着，报告里都写，不能只说一个"""
+    m, found = storage_of(2, smoke='B6', far=True, like=[{'B5': 0.6, 'B6': 0.62}] * 2)
     assert m.danger['units'] == ['B6', 'B5'] and found['B6', 'smoke'].level == CRITICAL and found['B5', 'smoke'].level == UNKNOWN
     assert '也可能是 B5' in m.summary[0] and '分不清' in found['B5', 'smoke'].text
 
 
 def test_storage_wrong_cabin():
     """报警的时候认错了舱，真的那个也没有围起来：换一个地方看就看得出是 B6 不是 B5，警戒范围跟着改过来，结论写在 B6 上"""
-    s = site_of('storage_station')
-    first = s.watch_point(['B5'], 0.0, s.map())
-    second = s.watch_point(['B5'], 0.0, s.map(), first.position).position
-    m, found = storage_of(3, smoke='B6', far=True, like=lambda eye: {'B5': 0.1, 'B6': 0.9} if math.dist(eye, second) < 1.0 else {'B5': 0.6, 'B6': 0.4})
+    m, found = storage_of(3, smoke='B6', far=True, like=({'B5': 0.6, 'B6': 0.4}, {'B5': 0.1, 'B6': 0.9}))
     assert m.danger['unit'] == 'B6' and found['B6', 'smoke'].level == CRITICAL and m.danger['looks'] and any('警戒范围改过来' in line for _, line in m.log)
     assert found.get(('B5', 'smoke')) is None or found['B5', 'smoke'].level != CRITICAL
     assert all(m.site.distance('B6', (p.x, p.y)) >= float(m.site.danger['away']) for t, _, p in m.client.targets if t > m.danger['clear'])
@@ -978,8 +973,15 @@ def test_storage_which_cabin():
     assert m.which([[{}, {}, {}], [{}, {}, {}]])[0] == 'B4' and m.which([[likes(B4=0.6, B3=0.55)] * 3, [{}]])[0] == 'B4'
     m.danger['looks'].append(look(75.0))
     assert m.which([[likes(B3=0.6, B4=0.3)] * 3, [{}, {}, {}]]) == ('B4', {})
-    assert m.suspects('B4', likes(B4=0.5, B3=0.36, B5=0.34)) == ['B4', 'B3'] and m.suspects('B4', {}) == ['B4']
-    assert m.suspects('B4', likes(B4=0.5, B3=0.4, B5=0.45, B2=0.38)) == ['B4', 'B5', 'B3']
+    south = SimpleNamespace(position=[36.0, 4.0, 11.0], yaw=0.5 * math.pi)          # 从南边正对着 B4 看，左右两个都在画面里
+    assert m.suspects('B4', likes(B4=0.5, B3=0.36, B5=0.34), south) == ['B4', 'B3'] and m.suspects('B4', {}, south) == ['B4']
+    assert m.suspects('B4', likes(B4=0.5, B3=0.4, B5=0.45, B2=0.38), south) == ['B4', 'B5', 'B3']
+    close = SimpleNamespace(position=[29.0, 24.0, 8.0], yaw=math.atan2(8.0, 7.0))    # 离得近，只看得到 B4：风往 x 正方向吹，上风侧的 B3 不在画面里，也可能是它
+    assert m.suspects('B4', likes(B4=0.5), close) == ['B4', 'B3']
+    m.toward = math.pi
+    assert m.suspects('B4', likes(B4=0.5), close) == ['B4', 'B5'] and m.suspects('B4', likes(B4=0.5), south) == ['B4']
+    m.toward = None                                                                 # 不知道风向：两边的都算
+    assert m.suspects('B4', likes(B4=0.5), close) == ['B4', 'B3', 'B5']
 
 
 def test_storage_vague_door():

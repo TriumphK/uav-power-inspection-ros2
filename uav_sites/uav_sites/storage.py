@@ -261,6 +261,23 @@ class StorageSite:
         u = self.units[unit]
         return [k for k, v in self.units.items() if math.hypot(v.x - u.x, v.y - u.y) <= reach]
 
+    def unseen_source(self, unit, eye, yaw, toward, half=math.radians(22.0)):
+        """
+            站在 eye、朝着 yaw 看，烟像是 unit 冒的：它上风侧紧挨着的舱要是不在画面里，也可能是那个舱冒的、飘过来的
+            ---toward 是风往哪边吹 rad，不知道就写 None，那样紧挨着的都算
+        """
+        u, out = self.units[unit], []
+        for k in self.roofs():
+            v = self.units[k]
+            d = [v.x - u.x, v.y - u.y]
+            if k == unit or math.hypot(*d) > 12.0:
+                continue
+            if toward is not None and -(d[0] * math.cos(toward) + d[1] * math.sin(toward)) < 0.25 * math.hypot(*d):
+                continue
+            if abs(math.remainder(math.atan2(v.y - eye[1], v.x - eye[0]) - yaw, 2.0 * math.pi)) > half:
+                out.append(k)
+        return out
+
     def way_out(self, units, p, toward, reach, world=None):
         """
             在 p 的一架怎么退到 reach 以外：一条直线退出去，不往舱跟前凑，不往下风侧退，路上不能有避雷针、灯杆
