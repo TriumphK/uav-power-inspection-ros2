@@ -80,8 +80,9 @@ class YardMission(Mission):
                         self.conclude(self.judge_breaker(r))
                 continue
             results = self.judge(self.see(uav, bay, stop))
-            off = next((list(r.detail) for r in results if r.task == 'temperature' and len(r.detail) == 2), None)
-            if off:                     # 看设备的时候顺便知道了画面偏多少，下面看表先扣掉
+            # 看设备的时候顺便知道了画面偏多少，下面看表先扣掉。变压器顶上的套管太短，对得不准，不用它的
+            off = next((list(r.detail) for r in results if r.task == 'temperature' and len(r.detail) == 2 and self.site.joints[r.item].kind != 'bushing'), None)
+            if off:
                 self.trim[uav] = tuple(off)
             if any(r.level != NORMAL for r in results):
                 results = self.again(uav, bay, stop, results)
@@ -140,7 +141,8 @@ class YardMission(Mission):
             if s is None or s.level == UNKNOWN:
                 out.append(s if s is not None and self.agree(r, s) else r)
                 continue
-            if r.level != UNKNOWN and abs(r.value - s.value) > APART.get(r.task, math.inf) and (r.task == 'switch' or RANK[r.level] > RANK[s.level]):
+            odd = r.level != s.level or r.level != NORMAL if r.task == 'switch' else RANK[r.level] > RANK[s.level]
+            if odd and r.level != UNKNOWN and abs(r.value - s.value) > APART.get(r.task, math.inf):
                 clash[len(out)] = r, s
             elif r.level not in (UNKNOWN, s.level):
                 s.text += f'（第一次看是：{r.text}）'

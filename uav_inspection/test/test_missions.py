@@ -659,6 +659,8 @@ def test_yard_looks_clash(yard):
     yard.results, yard.answers = [], turned(14.0, 90.0, 50.0)           # 三次都不一样：按最严重的写，要核对
     found = visit(yard, '131')['1311-C', 'switch']
     assert found.level == CRITICAL and '三次看的都不一样' in found.text
+    yard.results, yard.answers = [], {joint: [92.0, 91.0], **turned(-4.0, 4.0)}         # 两次都正常，角度差一点：就是正常
+    assert visit(yard, '131')['1311-C', 'switch'].level == NORMAL
     yard.results, yard.answers = [], {joint: [110.0, 62.0, 108.0]}      # 两次都热、差得多：第三次说的是第一次对
     found = visit(yard, '131')[joint]
     assert found.value == pytest.approx(108.0) and '被挡住' in found.text
@@ -675,6 +677,23 @@ def test_yard_find_dial(yard):
     yard.flown, yard.answers = [], {('131-sf6', 'meter'): (UNKNOWN, float('nan'), ())}          # 一直找不到：四周找一圈，然后算没看清
     assert yard.read(1, '131', stop)[0].level == UNKNOWN and 5 < len(yard.flown) <= 16
     assert len({round(points[0].position.x, 2) for _, points in yard.flown}) == 3               # 也往两边挪过：可能是被导线挡住了
+
+
+def test_yard_where_the_offset_comes_from(yard):
+    """看表先扣掉的偏差，从一排一排的设备上量，也告诉机载电脑；变压器顶上的套管太短、对得不准，不用它的"""
+    plain, asked = yard.look, []
+
+    def look(uav, area, items, tasks, **options):
+        out = plain(uav, area, items, tasks, **options)
+        for r in out:
+            if r.task == 'temperature':
+                r.detail = [0.3, 0.3] if yard.site.joints[r.item].kind == 'bushing' else [0.05, -0.02]
+        if 'meter' in tasks:
+            asked.append((items[0], tuple(round(float(v), 3) for v in options['state'])))
+        return out
+    yard.look = look
+    visit(yard, '102')
+    assert {'T2-oil', 'T2-level', '102-sf6', 'F102-A-leak'} <= {i for i, _ in asked} and {s for _, s in asked} == {(0.05, -0.02)}
 
 
 def test_yard_sign_plate(yard):
@@ -1026,6 +1045,12 @@ def test_storage_vague_door():
     turned = [p for t, _, p in m.client.targets if before <= t < when]
     assert len(turned) == 1 and any(math.dist((turned[0].x, turned[0].y), s.position[:2]) < 0.01 for s in m.site.stops('A3'))
     assert sorted(next(r for r in m.results if r.item.startswith('A3-') and r.task == 'door').detail) == [0.0] * 4
+
+
+def test_storage_alarm_before_doors():
+    """一眼里又看到冒烟、又有门没看清：先报警、先撤，不再转过去看门"""
+    m, found = storage_of(1, smoke='B6', vague=['B6'])
+    assert m.danger['unit'] == 'B6' and not any(u == 'B6' and t == ('door',) for _, _, u, t in m.asked)
 
 
 def test_storage_drifting_smoke():

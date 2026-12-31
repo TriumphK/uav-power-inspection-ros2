@@ -222,6 +222,8 @@ class StorageMission(Mission):
             results = self.look(uav, unit, [unit], tasks, pitch=stop.pitch, state=state)
             if not self.blind[uav]:
                 break
+        if self.trouble(results):           # 马上报警，别的先不管
+            return results
         if any(r.task == 'smoke' and r.level == UNKNOWN and r.kind for r in results):
             results = [r for r in results if r.task != 'smoke'] + self.look(uav, unit, [unit], ['smoke'], pitch=stop.pitch, state=state)
         for r in [r for r in results if r.task == 'door' and r.level == UNKNOWN and r.detail]:

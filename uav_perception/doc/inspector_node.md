@@ -34,7 +34,7 @@ ros2 service call /uav1/scan uav_interfaces/srv/Scan "{on: true, area: '1', item
 | `scan_limit` | `1800.0` | 边飞边看，最多多久没有人叫停就自己停 s |
 | `steady_speed` | `0.35` | 慢于多少 m/s 才拍 |
 | `idle_time` | `5.0` | 多久没有请求就关掉相机 s |
-| `ambient` | 不知道 | 环境温度，用来核对人的体温；不知道就从图里估 |
+| `ambient` | 不知道 | 环境温度，用来核对人的体温，28 度以上就不核对了；不知道就从图里估 |
 
 ### 话题和服务
 都在 `/uavN` 下面。

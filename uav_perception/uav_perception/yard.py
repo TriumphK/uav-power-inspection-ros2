@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 
 from uav_perception.camera import OPTICAL, pitch_rotation, yaw_rotation
-from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS
+from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS, UNKNOWN
 
 """
     看变电站：长焦读指针表、认开关的分合指示牌，广角看刀闸转到哪里了
@@ -492,7 +492,7 @@ def judge_meter(site, meter, value, rules, oil=None):
         level = CRITICAL if value > limit + rules['oil']['critical'] else SERIOUS if value > limit else NORMAL
         return level, f'{value:.0f} 度，' + (f'超过 {limit:.0f} 度' if level else '正常')
     if oil is None:
-        return NORMAL, f'{value:.1f} 格，没有读到油温，不知道该是几格'
+        return UNKNOWN, f'{value:.1f} 格，没有读到油温，不知道该是几格，要人去核对'
     want = site.level_at(oil)
     off = abs(value - want)
     level = SERIOUS if off > rules['level']['serious'] else NOTICE if off > rules['level']['notice'] else NORMAL

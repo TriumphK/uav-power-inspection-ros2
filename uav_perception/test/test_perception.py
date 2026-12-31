@@ -803,7 +803,7 @@ def test_meter_not_sure():
         f = dial_view(s, 'F102-A-leak', 0.95, turn)
         r = ins.inspect([f, f], ['F102-B-leak'], ['meter'])[0][0]
         where = yard.read_meter(f.color, f.camera, s.meters['F102-B-leak'], s.scales['leak'], rules_of('yard'))['center']
-        assert r.level == thermal.UNKNOWN or math.dist(where, s.meters['F102-B-leak'].center) < 1.0
+        assert r.level == thermal.UNKNOWN or abs(where[0] - s.meters['F102-B-leak'].center[0]) < 1.0       # 几相顺着 x 排
 
 
 def test_meter_known_offset():
@@ -820,6 +820,10 @@ def test_meter_known_offset():
     gap = math.degrees(2.2 / math.dist(s.meters['F102-A-leak'].center, next(k for b in s.bays for k in s.stops(b) if 'F102-A-leak' in k.items).position))
     g = dial_view(s, 'F102-A-leak', 0.95, gap)              # 以为自己对着 B 相，看到的是 A 相的表：知道自己没有偏，就不会当成 B 相的
     assert ins.inspect([g, g], ['F102-B-leak'], ['meter'], (0.0, 0.0))[0][0].level == thermal.UNKNOWN
+    high = dial_view(s, 'F102-B-leak', 0.95)                # 上下差得多不要紧：几相是横着排的
+    high.camera = yard.turned(high.camera, 0.0, math.radians(6.0))
+    assert math.dist(yard.read_meter(high.color, high.camera, s.meters['F102-B-leak'], s.scales['leak'], rules_of('yard'))['center'], s.meters['F102-B-leak'].center) > 1.0
+    assert ins.inspect([high, high], ['F102-B-leak'], ['meter'])[0][0].level == thermal.NORMAL
 
 
 def test_yard_rules():
@@ -829,6 +833,7 @@ def test_yard_rules():
     assert level('F102-B-leak', 0.80, r) == thermal.NORMAL and level('F102-B-leak', 0.95, r) == thermal.NOTICE and level('F102-B-leak', 1.5, r) == thermal.SERIOUS
     assert level('T1-oil', 80.0, r) == thermal.NORMAL and level('T1-oil', 88.0, r) == thermal.SERIOUS and level('T1-oil', 97.0, r) == thermal.CRITICAL
     assert level('T1-level', 6.1, r, 58.0) == thermal.NORMAL and level('T1-level', 3.2, r, 58.0) == thermal.SERIOUS
+    assert level('T1-level', 6.1, r) == thermal.UNKNOWN         # 没有读到油温，就不知道油位该是几格，不能说正常
     state = lambda *a: yard.judge_switch(*a, r)[::2]
     assert state([2.0, -3.0], 'closed') == (thermal.NORMAL, 'closed') and state([14.0, 16.0], 'closed')[0] != thermal.NORMAL
     assert state([88.0, 91.0], 'open') == (thermal.NORMAL, 'open') and state([1.0, 1.0], 'open')[0] != thermal.NORMAL
@@ -904,12 +909,43 @@ def test_storage_not_clear():
     warm = lambda turn: Camera.from_fov(320, 240, 0.873, [0.22, -0.02, -0.06]).place(stop.position, yaw_rotation(stop.yaw + math.radians(turn)), stop.pitch)
     picture = cabin_picture(s, here(0.0), 'A3', rng)
     fog = np.clip(0.08 * picture + 0.92 * 200.0 + rng.normal(0.0, 2.0, picture.shape), 0, 255).astype(np.uint8)
-    look = lambda image, turn=0.0: ins.inspect([Frame(image, here(turn), np.full((240, 320), 24.0, np.float32), warm(turn)) for _ in range(2)], ['A3'], ['temperature', 'door', 'smoke'])[0]
+    heat = np.full((240, 320), 24.0, np.float32)
+    heat[:12, :12] = 30.0
+    look = lambda image, turn=0.0, celsius=heat: ins.inspect([Frame(image, here(turn), celsius, warm(turn)) for _ in range(2)], ['A3'], ['temperature', 'door', 'smoke'])[0]
     good = look(picture)
     assert {f.level for f in good if f.task == 'temperature'} == {thermal.NORMAL} and min(f.confidence for f in good if f.task == 'temperature') > rules_of('storage')['clear']
     assert next(f for f in good if f.task == 'smoke').level == thermal.NORMAL
     for bad in (look(fog), look(picture, 25.0)):
         assert [f.item for f in bad] == [f.item for f in good] and all(f.level == thermal.UNKNOWN for f in bad)
+    flat = look(picture, celsius=np.full((240, 320), 24.0, np.float32))         # 热像图一片平：温度不算看清，门、烟照常
+    assert [f.item for f in flat] == [f.item for f in good] and all((f.level == thermal.UNKNOWN) == (f.task == 'temperature') for f in flat)
+
+
+def test_storage_behind_smoke():
+    """被烟挡住的一面，隔着烟量出来偏低，不能写正常；挡住了还是特别热的照样报；没有挡住的照常。门也一样"""
+    s, rng = site('storage_station'), np.random.default_rng(8)
+    ins, stop = Inspector(s, SHARE, 22.0), s.stops('A3')[0]
+    eye = Camera.from_fov(480, 360, 0.873, [0.22, 0.02, -0.06]).place(stop.position, yaw_rotation(stop.yaw), stop.pitch)
+    warm = Camera.from_fov(320, 240, 0.873, [0.22, -0.02, -0.06]).place(stop.position, yaw_rotation(stop.yaw), stop.pitch)
+    picture = cabin_picture(s, eye, 'A3', rng)
+    x0, y0, x1, y1 = [int(v / 15) for k in (np.min, np.max) for v in k(eye.project(np.array(s.parts['A3-south'].faces[0]))[0], 0)]
+    def look(celsius, smoky):
+        heat = np.full((240, 320), celsius, np.float32)
+        heat[:12, :12] = celsius + 5.0
+        frames = [Frame(picture.copy(), eye, heat, warm) for _ in range(2)]
+        chance = np.zeros((storage.CELLS[1], storage.CELLS[0]), np.float32)
+        if smoky:
+            chance[max(0, y0):y1 + 1, max(0, x0):x1 + 1] = 0.98
+        ins.hazes = [(f.color, chance) for f in frames]
+        return {(f.item, f.task): f for f in ins.inspect(frames, ['A3'], ['temperature', 'door', 'smoke'])[0]}
+    clear, hidden, hot = look(24.0, False), look(24.0, True), look(80.0, True)
+    assert clear['A3-south', 'temperature'].level == thermal.NORMAL and clear['A3-south', 'door'].level == thermal.NORMAL
+    south = hidden['A3-south', 'temperature']
+    assert south.level == thermal.UNKNOWN and '烟' in south.text and south.value == pytest.approx(24.0)
+    assert hidden['A3-south', 'door'].level == thermal.UNKNOWN and min(hidden['A3-south', 'door'].detail) == -1.0
+    assert hot['A3-south', 'temperature'].level == thermal.NORMAL and hot['A3-south', 'temperature'].value == pytest.approx(80.0)       # 热不热由巡检任务判断，这里只管看没看清
+    square = [[(0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)]]
+    assert storage.covered(np.zeros((24, 32), bool), eye, square) == 0.0
 
 
 def test_yard_not_clear():

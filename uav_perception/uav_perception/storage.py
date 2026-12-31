@@ -264,12 +264,15 @@ def judge_part(kind, hot, others, ambient, rules):
 
 
 # ---------- 舱门 ----------
+def door_face(center, yaw, width, height):
+    """门的四个角。站在外面看，左上、右上、右下、左下"""
+    c, along = np.asarray(center, float), np.array([-math.sin(yaw), math.cos(yaw), 0.0])
+    return np.array([c + s * 0.5 * width * along + [0.0, 0.0, h * 0.5 * height] for s, h in ((-1, 1), (1, 1), (1, -1), (-1, -1))])
+
+
 def door_patch(image, camera, center, yaw, width, height):
     """把一扇门拉正，从外面看。看不到、太斜的返回 None"""
-    c, along = np.asarray(center, float), np.array([-math.sin(yaw), math.cos(yaw), 0.0])
-    half, tall = 0.75 * width, 0.625 * height
-    corners = np.array([c + s * half * along + [0.0, 0.0, h * tall] for s, h in ((-1, 1), (1, 1), (1, -1), (-1, -1))])     # 站在外面看，左上、右上、右下、左下
-    uv, depth = camera.project(corners)
+    uv, depth = camera.project(door_face(center, yaw, 1.5 * width, 1.25 * height))
     if (depth < 0.6).any():
         return None
     inner = 0.75 * uv + 0.25 * uv.mean(0)
@@ -340,6 +343,17 @@ def find_smoke(chance, camera, rules, top=9.0):
             keep |= part
             sure = max(sure, mean)
     return keep, sure
+
+
+def covered(mask, camera, shapes, fine=4):
+    """几块板子（每块四个角 [(x, y, z)]）在图上有几成被烟挡着。mask 是哪几格是烟"""
+    k, part = fine * CELLS[0] / camera.width, np.zeros((CELLS[1] * fine, CELLS[0] * fine), np.uint8)
+    for shape in shapes:
+        uv, depth = camera.project(shape)
+        if (depth > 0.5).all():
+            cv2.fillConvexPoly(part, np.round(np.clip(uv * k, -4000, 4000)).astype(np.int32), 1)
+    smoke = cv2.resize(mask.astype(np.uint8), (part.shape[1], part.shape[0]), interpolation=cv2.INTER_NEAREST)
+    return float(smoke[part > 0].mean()) if part.any() else 0.0
 
 
 def below(camera, top, far=60.0):
