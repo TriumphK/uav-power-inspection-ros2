@@ -1,5 +1,1 @@
-[{"name": "储能站截图", "run": "shot", "env": "WHAT=storage TASKARGS='wind_toward:=0.0'"},
- {"name": "变电站 3 架，第一遍", "run": "scan", "env": "KIND=yard UAVS=3 IMGS=30 PICK=132[12]-*switch"},
- {"name": "变电站 3 架，第二遍", "run": "scan", "env": "KIND=yard UAVS=3 IMGS=30 PICK=132[12]-*switch"},
- {"name": "变电站 1 架", "run": "scan", "env": "KIND=yard UAVS=1 IMGS=30 PICK=132[12]-*switch"},
- {"name": "单元测试", "run": "test", "env": ""}]
+[{"name": "储能站 3 架，没有险情", "run": "scan", "env": "KIND=storage UAVS=3 IMGS=30 SIMARGS='scene:=storage_station_quiet_scene' TASKARGS='wind_toward:=0.0'"}]

@@ -12,6 +12,7 @@ ros2 launch uav_simu storage_world_launch.py uavs:=3
 ros2 launch uav_inspection storage_inspection_launch.py uavs:=3 wind_toward:=0.0
 ```
 
+- 想看平时没有险情的样子，加上 `scene:=storage_station_quiet_scene`：没有舱冒烟，别的问题一样
 - 前面的相机装在会俯仰的云台上，只能用 x500
 - 参数和 [line_world_launch.py](line_world_launch.md#参数) 一样，别的见 [gz_world_launch.md](gz_world_launch.md#参数)
 

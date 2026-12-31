@@ -18,6 +18,7 @@ from ament_index_python.packages import get_package_share_directory
 def generate_launch_description():
     args = [
         DeclareLaunchArgument(name="uavs", default_value="3", description="几架, 1 到 5"),
+        DeclareLaunchArgument(name="scene", default_value="storage_station_scene", description="站里现在是什么情况: storage_station_scene 有一个舱在冒烟, storage_station_quiet_scene 没有舱冒烟"),
         DeclareLaunchArgument(name="model", default_value="x500", description="要云台, 只能用 x500"),
         DeclareLaunchArgument(name="flight", default_value="gz", description="gz: 内置飞控, px4: PX4"),
         DeclareLaunchArgument(name="gui", default_value="true", description="false 时只开服务端, 不显示界面"),
@@ -30,6 +31,6 @@ def generate_launch_description():
         launch_description_source=PythonLaunchDescriptionSource(
             launch_file_path=os.path.join(get_package_share_directory("uav_simu"), "launch", "gz_world_launch.py")
         ),
-        launch_arguments=[("site", "storage_station"), ("scene", "storage_station_scene")] + [(a.name, LaunchConfiguration(a.name)) for a in args]
+        launch_arguments=[("site", "storage_station")] + [(a.name, LaunchConfiguration(a.name)) for a in args]
     )
     return LaunchDescription(args + [world])
