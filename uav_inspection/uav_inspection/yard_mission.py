@@ -9,6 +9,7 @@ from uav_perception.thermal import CRITICAL, NORMAL, UNKNOWN, judge_clamp
 # 找不到表盘时，在四周找一圈：往左、往下转多少度，往旁边挪多少 m（可能正好被导线挡住了）。长焦一眼能看到左右 6.9 度、上下 5.2 度
 AROUND = [(0.0, 0.0, 0.0), (4.6, 0.0, 0.0), (-4.6, 0.0, 0.0), (0.0, 0.0, 0.7), (0.0, 0.0, -0.7), (0.0, 3.4, 0.0), (0.0, -3.4, 0.0),
           (4.6, 3.4, 0.0), (-4.6, 3.4, 0.0), (4.6, -3.4, 0.0), (-4.6, -3.4, 0.0)]
+APART = {'temperature': 5.0, 'switch': 6.0}      # 两次看出来差这么多度以上，就是有一次没有看对
 
 
 class YardMission(Mission):
@@ -128,27 +129,45 @@ class YardMission(Mission):
         """
             站到另一边再看一次。两次都看清了的，听第二次的，说法不一样时写明白
             ---刀闸两次都没看清的，再换个地方看第三次
+            ---第一次有问题、第二次没有，数又差得多的，也看第三次：多半是有一边被挡住了，不能就当成正常
         """
         self.say(f'uav{uav} 换到另一边，再看一次 {"、".join(dict.fromkeys(r.item for r in first if r.level != NORMAL))}')
         second = {(r.item, r.task): r for r in self.judge(self.see(uav, bay, self.site.elsewhere(stop)))}
-        out = []
+        out, clash = [], {}
         for r in first:
             s = second.get((r.item, r.task))
             if s is None or s.level == UNKNOWN:
                 out.append(s if s is not None and self.agree(r, s) else r)
                 continue
-            if r.level not in (UNKNOWN, s.level):
+            if r.level not in (NORMAL, UNKNOWN) and s.level == NORMAL and abs(r.value - s.value) > APART.get(r.task, 0.0):
+                clash[len(out)] = r, s
+            elif r.level not in (UNKNOWN, s.level):
                 s.text += f'（第一次看是：{r.text}）'
             s.close = r.level not in (NORMAL, UNKNOWN)
             out.append(s)
         vague = [k for k, r in enumerate(out) if r.task == 'switch' and r.level == UNKNOWN]
-        if vague:
+        if vague or clash:
             third = {(r.item, r.task): r for r in self.judge(self.see(uav, bay, self.site.elsewhere(stop, 0.7)))}
             for k in vague:
                 s = third.get((out[k].item, 'switch'))
                 if s is not None and (s.level != UNKNOWN or any(self.agree(r, s) for r in (out[k], second.get((out[k].item, 'switch'))) if r is not None)):
                     out[k] = s
+            for k, (r, s) in clash.items():
+                out[k] = self.settle(r, s, third.get((r.item, r.task)))
         return out
+
+    @staticmethod
+    def settle(r, s, t):
+        """第一次 r 有问题，换到另一边 s 没有：听第三次 t 的。三次里只有一次有问题，也不写正常，要人去核对"""
+        if t is None or t.level == UNKNOWN:
+            r.text += f'（换到另一边看是：{s.text}，要核对）'
+            return r
+        t.close = True
+        if t.level == NORMAL:
+            t.level, t.text = UNKNOWN, f'三次里有一次是：{r.text}；另外两次是：{t.text}。要人去核对'
+        else:
+            t.text += f'（换到另一边看是：{s.text}，多半是被挡住了）'
+        return t
 
     def agree(self, r, s):
         """刀闸：从两边看都不大清楚，但是看出来的角度一样，也算看清了，取平均，记在第二次的结果上"""

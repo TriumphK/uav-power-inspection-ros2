@@ -152,6 +152,19 @@ def test_far_side_compared_later(line):
     assert sum(r.level != NORMAL for r in found.values()) == 1
 
 
+def test_hot_only_from_far(line):
+    """远处量到很热、抵近量到正常：两次对不上，不能写正常"""
+    look = line.look
+
+    def twice(uav, area, items, tasks, close=False):
+        line.hot['T2-L0'] = 25.0 if close else 96.0
+        return look(uav, area, items, tasks, close)
+    line.look = twice
+    found = survey(line, 'LR')
+    assert found[('T2-L0', 'temperature')].level == UNKNOWN and '对不上' in found[('T2-L0', 'temperature')].text
+    assert sum(r.level != NORMAL for r in found.values()) == 1
+
+
 def test_look_again(line):
     """第一次抵近没有看清其中一项，再看一次；一直看不清的写“没看清”"""
     line.hazy = {('T1-L0', 'insulator'): 2, ('T1-L1', 'temperature'): 9}
@@ -580,7 +593,7 @@ def test_yard_normal(yard):
 
 def test_yard_problems(yard):
     """接头三相互相比；油位要和油温一起看；刀闸、开关和运行方式比；有问题的换到另一边再看，听第二次的"""
-    yard.answers = {('TA131-B', 'temperature'): [92.0, 91.0], ('F131-A-leak', 'meter'): 1.0, ('1311-C', 'switch'): [(NORMAL, 15.0, (14.0, 16.0)), (NORMAL, 1.0, (1.0, 1.0))], ('131', 'lamp'): 'open'}
+    yard.answers = {('TA131-B', 'temperature'): [92.0, 91.0], ('F131-A-leak', 'meter'): 1.0, ('1311-C', 'switch'): [(NORMAL, 9.0, (8.5, 9.5)), (NORMAL, 5.0, (5.0, 5.0))], ('131', 'lamp'): 'open'}
     found = visit(yard, '131')
     assert found['TA131-B', 'temperature'].level == SERIOUS and found['TA131-B', 'temperature'].close
     assert found['F131-A-leak', 'meter'].level == NOTICE
@@ -590,6 +603,18 @@ def test_yard_problems(yard):
     yard.answers = {('T2-oil', 'meter'): 89.0, ('T2-level', 'meter'): 7.6}
     found = visit(yard, '102')
     assert found['T2-oil', 'meter'].level == SERIOUS and found['T2-level', 'meter'].level == NORMAL       # 油热，油位高是对的
+
+
+def test_yard_looks_clash(yard):
+    """第一次很热、换到另一边看不热：看第三次。还是热就报，不热也不写正常；没看清就先按热的报。刀闸也一样"""
+    joint = ('TA131-B', 'temperature')
+    for third, level, words in ((91.0, SERIOUS, '被挡住'), (35.0, UNKNOWN, '三次里有一次'), ((UNKNOWN, float('nan'), ()), SERIOUS, '要核对')):
+        yard.results, yard.answers = [], {joint: [92.0, 35.0, third], ('1311-C', 'switch'): [(NORMAL, 1.0, (1.0, 1.0))] * 3}
+        found = visit(yard, '131')[joint]
+        assert found.level == level and words in found.text
+    yard.results, yard.answers = [], {('1311-C', 'switch'): [(NORMAL, 15.0, (14.0, 16.0)), (NORMAL, 1.0, (1.0, 1.0)), (NORMAL, 16.0, (16.0, 16.0))]}
+    found = visit(yard, '131')['1311-C', 'switch']
+    assert found.level == SERIOUS and found.value == pytest.approx(16.0) and '换到另一边看是' in found.text
 
 
 def test_yard_find_dial(yard):

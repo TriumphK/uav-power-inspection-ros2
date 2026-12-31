@@ -141,6 +141,13 @@ def center_dial(gray, u, v, radius):
     return m['m10'] / m['m00'] + x0, m['m01'] / m['m00'] + y0, size + 0.5, white
 
 
+def plain_part(gray, u, v, radius):
+    """表盘里面有几成是白的。真的表盘除了数字、指针都是白的，有九成；地上的石子碰巧像个白圆，里面却是花的"""
+    y, x = np.mgrid[:gray.shape[0], :gray.shape[1]]
+    face = gray[np.hypot(x - u, y - v) < 0.65 * radius].astype(np.float32)
+    return float((face > 0.8 * np.percentile(face, 70)).mean())
+
+
 def find_needle(red, u, v, radius, white, start, sweep):
     """
         指针指着多少度（12 点是 0，顺时针）。返回 (角度, 有多明显 0 到 1)
@@ -184,8 +191,10 @@ def read_meter(image, camera, meter, scale, rules):
     half = 0.5 * len(flat)
     center = np.asarray(meter.center) + (u + 0.5 - half) / COARSE * right - (v + 0.5 - half) / COARSE * up
     flat = flatten(image, camera, center, right, up, 1.7 * size, DOTS)
-    half = 0.5 * len(flat)
-    found = center_dial(cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY), half - 0.5, half - 0.5, 0.93 * size * DOTS)
+    half, gray = 0.5 * len(flat), cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY)
+    found = center_dial(gray, half - 0.5, half - 0.5, 0.93 * size * DOTS)
+    if found is not None and plain_part(gray, *found[:3]) < rules['face']:
+        return out                      # 里面一块亮一块暗：是石子、草地，不是表盘
     if found is not None:
         center = center + (found[0] + 0.5 - half) / DOTS * right - (found[1] + 0.5 - half) / DOTS * up
     at = camera.project([center])[0][0]
@@ -199,8 +208,9 @@ def read_meter(image, camera, meter, scale, rules):
     start, sweep = float(scale['start']), float(scale['sweep'])
     angle, clear = find_needle(flat[..., 2], u, v, radius / 0.93, white, start, sweep)
     out['picture'] = cv2.resize(flat, (240, 240), interpolation=cv2.INTER_CUBIC)
-    if clear >= rules['needle']:
-        out.update(value=min(max(low + (angle - start) / sweep * (high - low), low), high), sure=min(1.0, sure) * min(1.0, 5.0 * clear))
+    sure = min(1.0, sure) * min(1.0, 5.0 * clear)
+    if clear >= rules['needle'] and sure >= rules['sure']:
+        out.update(value=min(max(low + (angle - start) / sweep * (high - low), low), high), sure=sure)
     return out
 
 

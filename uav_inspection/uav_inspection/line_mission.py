@@ -171,8 +171,10 @@ class LineMission(Mission):
             self.say(f'uav{uav} 归队')
 
     def confirm(self, string, close):
-        """抵近看的为准；两次不一样时写明白"""
+        """抵近看的为准；两次不一样时写明白。远处量到过很热、抵近量到正常的，可能是被挡住了，不能就当成正常"""
         before = self.first[string.id].get(close.task)
         if before is not None and before.level != UNKNOWN and close.level != UNKNOWN and (before.level == NORMAL) != (close.level == NORMAL):
             close.text += f'（远处看是：{before.text}）'
+            if close.task == 'temperature' and close.level == NORMAL and before.value - close.value > 5.0:
+                close.level, close.text = UNKNOWN, close.text + '，两次对不上，要人去核对'
         self.conclude(close)
