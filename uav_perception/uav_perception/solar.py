@@ -124,6 +124,8 @@ class SolarScan:
     def add(self, frame):
         """返回这张图上看清楚了几块"""
         count = 0
+        if float(np.ptp(np.percentile(frame.celsius[::2, ::2], (1, 99)))) < self.rules['plain']:       # 板子和地面都分不出来，热斑更看不出来
+            return count
         for t in self.tables:
             near = Board(self.site, t, frame.camera)
             if len(near.visible()) < self.few:

@@ -10,6 +10,7 @@ import yaml
 from uav_landing.markers import cabinet_label, enlarge
 from uav_perception import blade, blade_painter, feeder, feeder_painter, insulator, person, solar, storage, storage_painter, thermal, yard
 from uav_perception.camera import OPTICAL, Camera, pitch_rotation, yaw_rotation
+from uav_perception.check import Checker
 from uav_perception.inspector import Frame, Inspector
 from uav_perception.panel import PanelReader
 from uav_perception.string_painter import paint
@@ -147,6 +148,30 @@ def test_decode():
     r = insulator.decode(score, discs)
     assert r['seen'] and r['missing'] == [6] and r['burnt'] == [9, 10]
     assert not insulator.decode(np.full((4, label.size), 0.25), discs)['seen']
+
+
+def test_checker():
+    """不能用的图要认得出来，不然什么问题都看不到，坏的也说成正常；好的图不能冤枉"""
+    rng = np.random.default_rng(3)
+    good = lambda: np.clip(rng.normal(0.0, 2.0, (360, 480, 3)) + np.linspace(90.0, 150.0, 480)[None, :, None], 0, 255).astype(np.uint8)
+    warm = np.full((240, 320), 24.0)
+    c = Checker()
+    assert [c.fault('front', t, good(), warm) for t in (1.0, 1.1, 1.2)] == [''] * 3
+    noise = lambda level: np.clip(rng.normal(level, 2.0, (360, 480, 3)), 0, 255).astype(np.uint8)
+    assert '黑' in c.fault('front', 2.0, noise(0.0)) and '一个颜色' in c.fault('front', 2.1, noise(180.0))
+    assert '灰蒙蒙' in c.fault('front', 2.15, (0.25 * good() + 135.0).astype(np.uint8))
+    blue = np.zeros((360, 480, 3), np.uint8)
+    blue[..., 0] = 255                      # 没有信号时的蓝屏
+    assert '一个颜色' in c.fault('front', 2.2, blue)
+    stuck = good()
+    assert c.fault('front', 3.0, stuck) == '' and '一直不变' in c.fault('front', 3.1, stuck) and '一直不变' in c.fault('front', 3.2, stuck)
+    assert c.fault('zoom', 3.3, stuck) == '' and c.fault('front', 3.4, good()) == ''        # 每个相机各查各的，好了就接着用
+    assert c.fault('zoom', 3.5, noise(200.0)) == '' and '一个颜色' in c.fault('zoom', 3.6, blue) and '黑' in c.fault('zoom', 3.7, noise(0.0))      # 长焦对着白墙不算坏
+    assert '热像仪' in c.fault('front', 4.0, good(), np.full((240, 320), -273.15)) and '热像仪' in c.fault('front', 4.1, good(), np.full((240, 320), 382.2))
+    wall = np.full((360, 480, 3), 140, np.uint8)            # 仿真里的墙，一点噪声都没有
+    assert '一个颜色' in c.fault('front', 5.0, wall) and '一个颜色' in Checker().fault('zoom', 5.0, wall)
+    assert c.fault('zoom', 9.0, good()) == '' and [c.fault('zoom', t, wall) for t in (12.0, 12.1, 60.0)] == [''] * 3        # 刚才还拍到过东西，是正对着墙
+    assert '一个颜色' in c.fault('zoom', 70.0, wall) and c.fault('zoom', 71.0, good()) == ''       # 一分钟都是这样，就是坏了
 
 
 def test_cut_strip():
@@ -298,6 +323,18 @@ def test_solar_scan():
         u0, v0, u1, v1 = s.cell_box(m.column, m.upper)
         close = inspector.inspect(table_frames(s, t, pictures, [(0.5 * (u0 + u1), 0.5 * (v0 + v1))] * 2, s.closeup, rng), [name], ['module'])[0][0]
         assert (close.kind, close.level) == ((by[name].kind, by[name].level) if name in by else ('', thermal.NORMAL)), close.text
+
+
+def test_solar_dull_thermal():
+    """热像仪镜头脏了、起雾，板子和地面都分不出来：一块都不算看清，不能说没有热斑"""
+    s = site('solar_farm')
+    rng = np.random.default_rng(5)
+    scan = Inspector(s, SHARE).start_scan('module', ['2'])
+    for f in table_frames(s, s.table('2-1'), table_pictures(s, hot=[(4, 0)]), [(u, 0.5 * s.slope) for u in np.arange(0.0, s.table_width, 2.0)], s.distance, rng):
+        middle = float(np.median(f.celsius))
+        f.celsius = middle + 0.1 * (f.celsius - middle)
+        assert scan.add(f) == 0
+    assert not scan.seen
 
 
 def test_solar_string():
@@ -724,6 +761,78 @@ def test_read_meter(name, value):
     assert not np.isfinite(yard.read_meter(empty, guess, m, scale, rules_of('yard'))['value'])
 
 
+def dial_view(s, name, value, turn=0.0):
+    """站在看这块表的地方拍一张，只画出这一块表；turn 是机头比自己以为的多转了多少度"""
+    m = s.meters[name]
+    scale, half = s.scales[m.kind], 0.5 * s.scales[m.kind]['size']
+    stop = next(k for b in s.bays for k in s.stops(b) if name in k.items)
+    right, up = yard.dial_axes(m)
+    corners = [np.array(m.center) + a * half * right + b * half * up for a, b in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+    real = Camera.from_fov(480, 360, 0.12).place(stop.position, yaw_rotation(stop.yaw), stop.pitch)
+    guess = Camera.from_fov(480, 360, 0.12).place(stop.position, yaw_rotation(stop.yaw - math.radians(turn)), stop.pitch)
+    image = paste(dial(scale, value), 600.0 / scale['size'], real, corners, (120, 125, 122)).astype(np.float32) + np.random.default_rng(4).normal(0.0, 2.0, (360, 480, 3))
+    return Frame(np.clip(image, 0, 255).astype(np.uint8), guess)
+
+
+def test_not_a_dial():
+    """石子、两根瓷柱中间的空当，碰巧像个白圆：圆心没有轴、四周不是一圈暗的，就不是表盘"""
+    s, rng = site('substation_110kv'), np.random.default_rng(6)
+    scale, rules = s.scales['level'], rules_of('yard')
+    size = 300
+    y, x = np.mgrid[:size, :size]
+    r = np.hypot(x - 150, y - 150) / 100.0
+    real = cv2.cvtColor(cv2.resize(dial(scale, 5.9, 216), (216, 216)), cv2.COLOR_BGR2GRAY)
+    face = np.full((size, size), 30, np.uint8)
+    face[42:258, 42:258] = real
+    assert yard.is_dial(face, 149.5, 149.5, 0.93 * 108, rules)
+    gravel = np.clip(cv2.GaussianBlur(rng.normal(150.0, 90.0, (size, size)).astype(np.float32), (0, 0), 3.0), 0, 255)
+    plain = np.full((size, size), 170.0)
+    gap = np.where(np.abs(x - 150) < 100, 180.0, 40.0)          # 两边暗，上下不暗
+    ring = np.where(r < 1.0, 180.0, 40.0)                       # 一圈暗的，但是圆心没有轴
+    for picture in (gravel, plain, gap, ring):
+        assert not yard.is_dial(picture.astype(np.uint8), 150.0, 150.0, 100.0, rules)
+
+
+def test_meter_not_sure():
+    """两张图读出来差得多、看到的更像是旁边那一相的表，都不算读出来"""
+    s = site('substation_110kv')
+    ins = Inspector(s, SHARE, 22.0)
+    good = ins.inspect([dial_view(s, 'F102-B-leak', 0.95)] * 2, ['F102-B-leak'], ['meter'])[0][0]
+    assert good.level == thermal.NORMAL and good.value == pytest.approx(0.95, abs=0.03)
+    mixed = ins.inspect([dial_view(s, 'F102-B-leak', v) for v in (0.95, 1.4)], ['F102-B-leak'], ['meter'])[0][0]
+    assert mixed.level == thermal.UNKNOWN and '不一样' in mixed.text and len(mixed.detail) == 2
+    gap = math.degrees(2.2 / math.dist(s.meters['F102-A-leak'].center, next(k for b in s.bays for k in s.stops(b) if 'F102-A-leak' in k.items).position))
+    f = dial_view(s, 'F102-A-leak', 0.95)
+    for turn in np.linspace(-1.1, 1.1, 23) * gap:           # 眼前只有 A 相的表，机头朝向差得多，以为自己对着 B 相
+        f = dial_view(s, 'F102-A-leak', 0.95, turn)
+        r = ins.inspect([f, f], ['F102-B-leak'], ['meter'])[0][0]
+        where = yard.read_meter(f.color, f.camera, s.meters['F102-B-leak'], s.scales['leak'], rules_of('yard'))['center']
+        assert r.level == thermal.UNKNOWN or abs(where[0] - s.meters['F102-B-leak'].center[0]) < 1.0       # 几相顺着 x 排
+    for stop in [k for b in s.bays for k in s.stops(b) if k.zoom]:          # 正对着一面墙，一点花纹、一点噪声都没有
+        wall = Frame(np.full((360, 480, 3), 140, np.uint8), Camera.from_fov(480, 360, 0.12).place(stop.position, yaw_rotation(stop.yaw), stop.pitch))
+        assert all(r.level == thermal.UNKNOWN and not len(r.detail) for r in ins.inspect([wall, wall], stop.items, stop.tasks)[0])
+
+
+def test_meter_known_offset():
+    """位置、朝向差得多，自己的表看着也像旁边那一相的：先扣掉刚才看别的设备时偏了多少，就认得出来；扣完了还是旁边那一相的，照样不算"""
+    s = site('substation_110kv')
+    ins = Inspector(s, SHARE, 22.0)
+    f = dial_view(s, 'F102-B-leak', 0.95, 10.0)             # 眼前是自己的表，机头朝向差 10 度
+    off = yard.read_meter(f.color, f.camera, s.meters['F102-B-leak'], s.scales['leak'], rules_of('yard'))['offset']
+    trim = (math.radians(-10.0) + off[0], off[1])           # 上一块表量出来的：往左转多少、往下转多少才正对着
+    blind = ins.inspect([f, f], ['F102-B-leak'], ['meter'])[0][0]
+    known = ins.inspect([f, f], ['F102-B-leak'], ['meter'], trim)[0][0]
+    assert blind.level == thermal.UNKNOWN and known.level == thermal.NORMAL and known.value == pytest.approx(0.95, abs=0.05)
+    assert known.detail == pytest.approx(off, abs=0.004)    # 偏离画面正中多少，不因为扣了就变
+    gap = math.degrees(2.2 / math.dist(s.meters['F102-A-leak'].center, next(k for b in s.bays for k in s.stops(b) if 'F102-A-leak' in k.items).position))
+    g = dial_view(s, 'F102-A-leak', 0.95, gap)              # 以为自己对着 B 相，看到的是 A 相的表：知道自己没有偏，就不会当成 B 相的
+    assert ins.inspect([g, g], ['F102-B-leak'], ['meter'], (0.0, 0.0))[0][0].level == thermal.UNKNOWN
+    high = dial_view(s, 'F102-B-leak', 0.95)                # 上下差得多不要紧：几相是横着排的
+    high.camera = yard.turned(high.camera, 0.0, math.radians(6.0))
+    assert math.dist(yard.read_meter(high.color, high.camera, s.meters['F102-B-leak'], s.scales['leak'], rules_of('yard'))['center'], s.meters['F102-B-leak'].center) > 1.0
+    assert ins.inspect([high, high], ['F102-B-leak'], ['meter'])[0][0].level == thermal.NORMAL
+
+
 def test_yard_rules():
     s, r = site('substation_110kv'), rules_of('yard')
     level = lambda *a: yard.judge_meter(s, *a)[0]
@@ -731,6 +840,7 @@ def test_yard_rules():
     assert level('F102-B-leak', 0.80, r) == thermal.NORMAL and level('F102-B-leak', 0.95, r) == thermal.NOTICE and level('F102-B-leak', 1.5, r) == thermal.SERIOUS
     assert level('T1-oil', 80.0, r) == thermal.NORMAL and level('T1-oil', 88.0, r) == thermal.SERIOUS and level('T1-oil', 97.0, r) == thermal.CRITICAL
     assert level('T1-level', 6.1, r, 58.0) == thermal.NORMAL and level('T1-level', 3.2, r, 58.0) == thermal.SERIOUS
+    assert level('T1-level', 6.1, r) == thermal.UNKNOWN         # 没有读到油温，就不知道油位该是几格，不能说正常
     state = lambda *a: yard.judge_switch(*a, r)[::2]
     assert state([2.0, -3.0], 'closed') == (thermal.NORMAL, 'closed') and state([14.0, 16.0], 'closed')[0] != thermal.NORMAL
     assert state([88.0, 91.0], 'open') == (thermal.NORMAL, 'open') and state([1.0, 1.0], 'open')[0] != thermal.NORMAL
@@ -798,6 +908,64 @@ def test_storage_heat():
     assert judge('skin', 40.0, []) == thermal.UNKNOWN
 
 
+def test_storage_not_clear():
+    """起雾、飞机不在它以为的地方：画面和舱对不上，温度、门、有没有烟都写没看清，不能写正常"""
+    s, rng = site('storage_station'), np.random.default_rng(8)
+    ins, stop = Inspector(s, SHARE, 22.0), s.stops('A3')[0]
+    here = lambda turn: Camera.from_fov(480, 360, 0.873, [0.22, 0.02, -0.06]).place(stop.position, yaw_rotation(stop.yaw + math.radians(turn)), stop.pitch)
+    warm = lambda turn: Camera.from_fov(320, 240, 0.873, [0.22, -0.02, -0.06]).place(stop.position, yaw_rotation(stop.yaw + math.radians(turn)), stop.pitch)
+    picture = cabin_picture(s, here(0.0), 'A3', rng)
+    fog = np.clip(0.08 * picture + 0.92 * 200.0 + rng.normal(0.0, 2.0, picture.shape), 0, 255).astype(np.uint8)
+    heat = np.full((240, 320), 24.0, np.float32)
+    heat[:12, :12] = 30.0
+    look = lambda image, turn=0.0, celsius=heat: ins.inspect([Frame(image, here(turn), celsius, warm(turn)) for _ in range(2)], ['A3'], ['temperature', 'door', 'smoke'])[0]
+    good = look(picture)
+    assert {f.level for f in good if f.task == 'temperature'} == {thermal.NORMAL} and min(f.confidence for f in good if f.task == 'temperature') > rules_of('storage')['clear']
+    assert next(f for f in good if f.task == 'smoke').level == thermal.NORMAL
+    for bad in (look(fog), look(picture, 25.0)):
+        assert [f.item for f in bad] == [f.item for f in good] and all(f.level == thermal.UNKNOWN for f in bad)
+    flat = look(picture, celsius=np.full((240, 320), 24.0, np.float32))         # 热像图一片平：温度不算看清，门、烟照常
+    assert [f.item for f in flat] == [f.item for f in good] and all((f.level == thermal.UNKNOWN) == (f.task == 'temperature') for f in flat)
+
+
+def test_storage_behind_smoke():
+    """被烟挡住的一面，隔着烟量出来偏低，不能写正常；挡住了还是特别热的照样报；没有挡住的照常。门也一样"""
+    s, rng = site('storage_station'), np.random.default_rng(8)
+    ins, stop = Inspector(s, SHARE, 22.0), s.stops('A3')[0]
+    eye = Camera.from_fov(480, 360, 0.873, [0.22, 0.02, -0.06]).place(stop.position, yaw_rotation(stop.yaw), stop.pitch)
+    warm = Camera.from_fov(320, 240, 0.873, [0.22, -0.02, -0.06]).place(stop.position, yaw_rotation(stop.yaw), stop.pitch)
+    picture = cabin_picture(s, eye, 'A3', rng)
+    x0, y0, x1, y1 = [int(v / 15) for k in (np.min, np.max) for v in k(eye.project(np.array(s.parts['A3-south'].faces[0]))[0], 0)]
+    def look(celsius, smoky):
+        heat = np.full((240, 320), celsius, np.float32)
+        heat[:12, :12] = celsius + 5.0
+        frames = [Frame(picture.copy(), eye, heat, warm) for _ in range(2)]
+        chance = np.zeros((storage.CELLS[1], storage.CELLS[0]), np.float32)
+        if smoky:
+            chance[max(0, y0):y1 + 1, max(0, x0):x1 + 1] = 0.98
+        ins.hazes = [(f.color, chance) for f in frames]
+        return {(f.item, f.task): f for f in ins.inspect(frames, ['A3'], ['temperature', 'door', 'smoke'])[0]}
+    clear, hidden, hot = look(24.0, False), look(24.0, True), look(80.0, True)
+    assert clear['A3-south', 'temperature'].level == thermal.NORMAL and clear['A3-south', 'door'].level == thermal.NORMAL
+    south = hidden['A3-south', 'temperature']
+    assert south.level == thermal.UNKNOWN and '烟' in south.text and south.value == pytest.approx(24.0)
+    assert hidden['A3-south', 'door'].level == thermal.UNKNOWN and min(hidden['A3-south', 'door'].detail) == -1.0
+    assert hot['A3-south', 'temperature'].level == thermal.NORMAL and hot['A3-south', 'temperature'].value == pytest.approx(80.0)       # 热不热由巡检任务判断，这里只管看没看清
+    square = [[(0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)]]
+    assert storage.covered(np.zeros((24, 32), bool), eye, square) == 0.0
+
+
+def test_yard_not_clear():
+    """变电站测温也一样：瓷柱都对不上，就不知道量的是不是那个接头"""
+    s = site('substation_110kv')
+    ins = Inspector(s, SHARE, 22.0)
+    stop = next(k for k in s.stops('131') if not k.zoom and 'temperature' in k.tasks)
+    c, h = [Camera.from_fov(*k, [0.22, 0.0, -0.06]).place(stop.position, yaw_rotation(stop.yaw), stop.pitch) for k in ((480, 360, 0.873), (320, 240, 0.873))]
+    plain = np.clip(np.random.default_rng(1).normal(120.0, 3.0, (360, 480, 3)), 0, 255).astype(np.uint8)
+    found = ins.inspect([Frame(plain, c, np.full((240, 320), 24.0, np.float32), h)] * 2, stop.items, ['temperature'])[0]
+    assert len(found) == len(stop.items) and all(f.level == thermal.UNKNOWN for f in found)
+
+
 def test_smoke_source():
     """照着风向看烟是从哪个舱冒出来的：烟把后面的 B6 盖得更多，也看得出是 B5 冒的；真的风和气象仪差 12 度也行"""
     s = site('storage_station')
@@ -815,6 +983,28 @@ def test_smoke_source():
     assert right >= 21
     unsure = storage.source(mask, camera, {k: roofs[k] for k in ('B4', 'B5')})          # 不知道风向也能比
     assert unsure['B5'] > 0.3
+
+
+@pytest.mark.parametrize('ambient', [22.0, 31.0])
+def test_person_on_a_hot_day(ambient):
+    """天热的时候人和周围差不多热，热像图上看不出来：不能因为这个就说没有人。天凉的时候，不热的还是不算。远处的树什么时候都不算"""
+    s = site('storage_station')
+    inspector, camera = Inspector(s, SHARE, ambient), Camera.from_fov(480, 360, 0.873)
+    camera.t, camera.r = np.array([20.0, 0.0, 8.0]), yaw_rotation(math.radians(90.0)) @ pitch_rotation(math.radians(20.0)) @ OPTICAL
+    def box(x, y, high, wide):
+        uv, _ = camera.project([(x, y, high), (x, y, 0.0)])
+        half = 0.5 * wide * camera.fx / float(np.linalg.norm(camera.t - [x, y, 1.0]))
+        return uv[0, 0] - half, uv[0, 1], uv[0, 0] + half, uv[1, 1], 0.7
+    image, heat = np.zeros((360, 480, 3), np.uint8), np.full((240, 320), ambient, np.float32)
+    real, painted, tree = box(20.0, 14.0, 1.7, 0.5), box(23.0, 15.0, 1.7, 0.5), box(8.0, 90.0, 9.0, 3.0)
+    warm = Camera.from_fov(320, 240, 0.873)
+    warm.t, warm.r = camera.t, camera.r
+    uv, _ = warm.project([(20.0, 14.0, 1.7), (20.0, 14.0, 0.0)])
+    heat[int(uv[0, 1]):int(uv[1, 1]), int(uv[0, 0]) - 6:int(uv[0, 0]) + 6] = 33.5
+    inspector.crowds = [(image, [real, painted, tree])]
+    found = inspector.person([Frame(image, camera, heat, warm)])
+    places = [(round(x), round(y)) for x, y in np.reshape(found.detail, (-1, 2))]
+    assert places == ([(20, 14)] if ambient < 28.0 else [(20, 14), (23, 15)]) and found.level == thermal.NOTICE
 
 
 def test_bushing_is_not_a_person():

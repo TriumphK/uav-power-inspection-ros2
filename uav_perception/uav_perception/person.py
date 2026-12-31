@@ -4,8 +4,11 @@ import numpy as np
 
 """
     找人：YOLOX-nano，只要“人”这一类，用 OpenCV 自带的 dnn 在 CPU 上算
-    ---有红外图时再核对一下温度：画上的人、假人是凉的
+    ---有红外图时再核对一下温度：画上的人、假人是凉的。天热的时候人和周围差不多热，核对不了，就只听可见光的
+    ---框比站在那里的人高出一大截的不算：多半是远处的树
 """
+
+HOT = 28.0          # 环境比这个还热 度，热像图上就分不出人来了
 
 
 class PersonDetector:
@@ -79,6 +82,12 @@ def locate(camera, box, floor=0.0, shoulder=0.5, tall=1.7):
     flat = max(1e-6, float(np.hypot(ray[0], ray[1])))
     distance = shoulder * camera.fx / max(1.0, box[2] - box[0])
     return float(camera.t[0] + ray[0] / flat * distance), float(camera.t[1] + ray[1] / flat * distance)
+
+
+def too_tall(camera, box, place, tall=1.7, most=2.4):
+    """place 是按人算出来的位置 (x, y)。框比站在那里的人高出一大截，就不是人"""
+    uv, depth = camera.project([(*place, tall), (*place, 0.0)])
+    return bool((depth > 0.5).all()) and box[3] - box[1] > most * max(1.0, float(np.hypot(*(uv[1] - uv[0]))))
 
 
 def is_warm(celsius, box, ambient, at_least=4.0):
