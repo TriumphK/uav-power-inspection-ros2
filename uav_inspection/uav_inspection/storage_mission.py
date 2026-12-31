@@ -327,7 +327,8 @@ class StorageMission(Mission):
 
     def stare(self, uav, unit, stop, likes, place):
         """盯着看一眼，记下来"""
-        results = self.look(uav, unit, [unit], FAR, pitch=stop.pitch, state=[self.toward] if self.toward is not None else [])
+        known = self.danger['why'] == '在冒烟' or any(k.smoke for k in self.danger['looks'])        # 已经看到过烟了，还在不在就放松一点看
+        results = self.look(uav, unit, [unit], FAR, pitch=stop.pitch, state=[self.toward if self.toward is not None else NAN, float(known)])
         smoke = next((r for r in results if r.task == 'smoke'), None)
         seen = smoke is not None and smoke.level == CRITICAL
         hot = [r.value for r in results if r.task == 'temperature' and r.level != UNKNOWN and r.kind == 'skin']
@@ -352,6 +353,9 @@ class StorageMission(Mission):
             if r.level != UNKNOWN and k in self.site.parts:
                 others = [values[o] for o in self.site.like(k) if o in values]
                 r.level, r.text = storage.judge_part(self.site.parts[k].kind, r.value, others, self.ambient, self.storage_rules)
+                unit = self.site.units[self.site.parts[k].unit]
+                if r.level == NORMAL and unit.kind == 'skid' and unit.id in self.skipped:       # 一体舱两面的合成一条，只看了一面就不能说没事
+                    r.level, r.text = UNKNOWN, f'只看到一面，那一面最热 {r.value:.1f} 度'
             self.conclude(r)
         reach, d = float(self.site.danger['people']), self.danger
         for r in self.smoke.values():

@@ -114,22 +114,29 @@ class YardMission(Mission):
         return results
 
     def again(self, uav, bay, stop, first):
-        """站到另一边再看一次。两次都看清了的，听第二次的，说法不一样时写明白"""
+        """
+            站到另一边再看一次。两次都看清了的，听第二次的，说法不一样时写明白
+            ---刀闸两次都没看清的，再换个地方看第三次
+        """
         self.say(f'uav{uav} 换到另一边，再看一次 {"、".join(dict.fromkeys(r.item for r in first if r.level != NORMAL))}')
         second = {(r.item, r.task): r for r in self.judge(self.see(uav, bay, self.site.elsewhere(stop)))}
         out = []
         for r in first:
             s = second.get((r.item, r.task))
-            if s is not None and self.agree(r, s):
-                out.append(s)
-                continue
             if s is None or s.level == UNKNOWN:
-                out.append(r)
+                out.append(s if s is not None and self.agree(r, s) else r)
                 continue
             if r.level not in (UNKNOWN, s.level):
                 s.text += f'（第一次看是：{r.text}）'
             s.close = r.level not in (NORMAL, UNKNOWN)
             out.append(s)
+        vague = [k for k, r in enumerate(out) if r.task == 'switch' and r.level == UNKNOWN]
+        if vague:
+            third = {(r.item, r.task): r for r in self.judge(self.see(uav, bay, self.site.elsewhere(stop, 0.7)))}
+            for k in vague:
+                s = third.get((out[k].item, 'switch'))
+                if s is not None and (s.level != UNKNOWN or any(self.agree(r, s) for r in (out[k], second.get((out[k].item, 'switch'))) if r is not None)):
+                    out[k] = s
         return out
 
     def agree(self, r, s):
@@ -139,7 +146,7 @@ class YardMission(Mission):
         s.detail, s.value = [0.5 * (a + b) for a, b in zip(r.detail, s.detail)], 0.5 * (r.value + s.value)
         s.confidence, s.level = 1.0 - (1.0 - r.confidence) * (1.0 - s.confidence), NORMAL
         self.judge([s])
-        s.text += '（两次都不大清楚，看出来的一样）'
+        s.text += '（有两次都不大清楚，看出来的一样）'
         return True
 
     # ---------- 看表 ----------

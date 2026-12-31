@@ -389,12 +389,14 @@ class Inspector:
 
     def smoke(self, frames, unit, state=()):
         """
-            有没有烟、是哪个舱冒的。state[0] 是风往哪边吹 rad，不知道就不写
+            有没有烟、是哪个舱冒的。state[0] 是风往哪边吹 rad，不知道就不写或者写 NaN；state[1] 是 1 就是已经看到过烟了，放松一点看还在不在
             ---kind：smoke 看得出是哪个舱（写在 item 里），drift 看不准。detail 是像从各个电池舱冒出来的程度，按站点里的先后
         """
         if self.smoke_net is None:
             self.smoke_net = storage.SmokeNet(self.model('smoke.onnx'))
         rules, looks = self.rules('storage')['smoke'], []
+        if len(state) > 1 and state[1] > 0.5:
+            rules = {**rules, **rules['known']}
         for f in self.on_cabin(frames, unit):
             looks.append((*storage.find_smoke(self.smoke_net(f.color), f.camera, rules), f))
         seen = [k for k in looks if k[1] > 0.0]

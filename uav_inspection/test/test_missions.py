@@ -548,11 +548,12 @@ def test_yard_sign_plate(yard):
 
 
 def test_yard_two_unsure_looks(yard):
-    """刀闸两次都看得不大清楚：角度一样就算看清了，不一样还是没看成"""
-    yard.answers = {('1311-C', 'switch'): [(UNKNOWN, 14.0, (13.0, 15.0)), (UNKNOWN, 16.0, (16.0, 16.0))], ('1311-A', 'switch'): [(UNKNOWN, 1.0, (0.0, 2.0)), (UNKNOWN, 40.0, (39.0, 41.0))]}
+    """刀闸两次都看得不大清楚：角度一样就算看清了，不一样就换个地方看第三次，再对不上才算没看成"""
+    unsure = lambda *angles: [(UNKNOWN, a, (a - 1.0, a + 1.0)) for a in angles]
+    yard.answers = {('1311-C', 'switch'): [(UNKNOWN, 14.0, (13.0, 15.0)), (UNKNOWN, 16.0, (16.0, 16.0)), (NORMAL, 0.0, (0.0, 0.0))], ('1311-A', 'switch'): unsure(1.0, 40.0, 70.0), ('1311-B', 'switch'): unsure(1.0, 40.0, 2.0)}
     found = visit(yard, '131')
     assert found['1311-C', 'switch'].level == SERIOUS and found['1311-C', 'switch'].value == pytest.approx(15.0) and '两次都' in found['1311-C', 'switch'].text
-    assert found['1311-A', 'switch'].level == UNKNOWN
+    assert found['1311-A', 'switch'].level == UNKNOWN and found['1311-B', 'switch'].level == NORMAL and found['1311-B', 'switch'].value == pytest.approx(1.5)
 
 
 # ---------- 储能站 ----------

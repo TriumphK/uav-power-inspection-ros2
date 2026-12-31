@@ -94,9 +94,12 @@ if what == 'yard':
         u = [u for u in S if near_(u)][k % max(1, len([u for u in S if near_(u)]))]; over(u, 3.0, 1.4 * (1 if k % 2 else -1), 1.5, 6, 6); grab(f'yard_close_{k}', 1.0); time.sleep(5)
 if what == 'storage':
     look((-20, -16, 25), (38, 24, 0)); grab('storage_world_a', 8); look((84, -14, 22), (30, 24, 0)); grab('storage_world_b', 3)
-    until(lambda: any(math.dist((G[u].x, G[u].y), (56, 32)) < 11 and speed(u) < .2 for u in S)); u = next(u for u in S if math.dist((G[u].x, G[u].y), (56, 32)) < 11 and speed(u) < .2); over(u, 3.4, 1.6, 1.7, 8, 6); grab('storage_find_a', .3)
-    until(lambda: any(27 < math.dist((G[u].x, G[u].y), (56, 32)) < 29.5 and speed(u) < .15 and G[u].z > 10 for u in S)); u = next(u for u in S if 27 < math.dist((G[u].x, G[u].y), (56, 32)) < 29.5 and G[u].z > 10)
-    for k, (b, d, h) in enumerate(((3.4, 1.5, 1.5), (3.4, -1.5, 1.5), (5.5, 2.5, 2.5))): over(u, b, d, h, 20, 6); grab(f'storage_watch_{k}', 1.0)
+    B = (56.0, 32.0); far = lambda u: 26.5 < math.dist((G[u].x, G[u].y), B) < 29.5 and speed(u) < .15 and G[u].z > 10
+    def back(u, away, side, up):
+        p = G[u]; d = math.dist((p.x, p.y), B); a, b = (B[0] - p.x) / d, (B[1] - p.y) / d; look((p.x - away * a - side * b, p.y - away * b + side * a, p.z + up), (p.x + 10 * a, p.y + 10 * b, p.z - 2.3))
+    until(lambda: any(far(u) for u in G)); u = next((u for u in G if far(u)), 1); back(u, 2.0, .8, .5); grab('storage_find_a', .5); back(u, 2.4, -1.0, .7); grab('storage_find_b', .5)
+    time.sleep(8); until(lambda: far(u)); back(u, 2.0, .8, .5); grab('storage_watch_0', 1.0); back(u, 2.6, -1.1, .7); grab('storage_watch_1', 1.0)
+    until(lambda: speed(u) > .5, 60); until(lambda: far(u), 60); back(u, 2.0, .8, .5); grab('storage_watch_2', 1.0); back(u, 2.6, -1.1, .7); grab('storage_watch_3', 1.0)
     look((26, 62, 30), (44, 26, 2)); grab('storage_mission_a', 1.5); look((6, 6, 26), (44, 28, 2)); grab('storage_mission_b', 6)
 if what == 'rviz': time.sleep(25); grab('rviz_vee', 0, False); subprocess.run(['ros2', 'run', 'uav_fleet', 'uavctl.py', 'pattern', 'cross']); time.sleep(12); grab('rviz_cross', 0, False)
 os._exit(0)
