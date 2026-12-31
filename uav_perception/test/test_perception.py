@@ -757,6 +757,36 @@ def test_read_meter(name, value):
     assert not np.isfinite(yard.read_meter(empty, guess, m, scale, rules_of('yard'))['value'])
 
 
+def dial_view(s, name, value, turn=0.0):
+    """站在看这块表的地方拍一张，只画出这一块表；turn 是机头比自己以为的多转了多少度"""
+    m = s.meters[name]
+    scale, half = s.scales[m.kind], 0.5 * s.scales[m.kind]['size']
+    stop = next(k for b in s.bays for k in s.stops(b) if name in k.items)
+    right, up = yard.dial_axes(m)
+    corners = [np.array(m.center) + a * half * right + b * half * up for a, b in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+    real = Camera.from_fov(480, 360, 0.12).place(stop.position, yaw_rotation(stop.yaw), stop.pitch)
+    guess = Camera.from_fov(480, 360, 0.12).place(stop.position, yaw_rotation(stop.yaw - math.radians(turn)), stop.pitch)
+    image = paste(dial(scale, value), 600.0 / scale['size'], real, corners, (120, 125, 122)).astype(np.float32) + np.random.default_rng(4).normal(0.0, 2.0, (360, 480, 3))
+    return Frame(np.clip(image, 0, 255).astype(np.uint8), guess)
+
+
+def test_meter_not_sure():
+    """两张图读出来差得多、看到的更像是旁边那一相的表，都不算读出来"""
+    s = site('substation_110kv')
+    ins = Inspector(s, SHARE, 22.0)
+    good = ins.inspect([dial_view(s, 'F102-B-leak', 0.95)] * 2, ['F102-B-leak'], ['meter'])[0][0]
+    assert good.level == thermal.NORMAL and good.value == pytest.approx(0.95, abs=0.03)
+    mixed = ins.inspect([dial_view(s, 'F102-B-leak', v) for v in (0.95, 1.4)], ['F102-B-leak'], ['meter'])[0][0]
+    assert mixed.level == thermal.UNKNOWN and '不一样' in mixed.text and len(mixed.detail) == 2
+    gap = math.degrees(2.2 / math.dist(s.meters['F102-A-leak'].center, next(k for b in s.bays for k in s.stops(b) if 'F102-A-leak' in k.items).position))
+    f = dial_view(s, 'F102-A-leak', 0.95)
+    for turn in np.linspace(-1.1, 1.1, 23) * gap:           # 眼前只有 A 相的表，机头朝向差得多，以为自己对着 B 相
+        f = dial_view(s, 'F102-A-leak', 0.95, turn)
+        r = ins.inspect([f, f], ['F102-B-leak'], ['meter'])[0][0]
+        where = yard.read_meter(f.color, f.camera, s.meters['F102-B-leak'], s.scales['leak'], rules_of('yard'))['center']
+        assert r.level == thermal.UNKNOWN or math.dist(where, s.meters['F102-B-leak'].center) < 1.0
+
+
 def test_yard_rules():
     s, r = site('substation_110kv'), rules_of('yard')
     level = lambda *a: yard.judge_meter(s, *a)[0]

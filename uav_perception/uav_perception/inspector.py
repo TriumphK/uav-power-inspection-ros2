@@ -255,13 +255,25 @@ class Inspector:
         return out
 
     def meter(self, frames, item, lamp=False):
-        """读一块表，正不正常由巡检任务判断。没有读出来时，detail 是表盘偏离画面正中多少 rad（往左、往下），照着转过去再看；空着是没有找到"""
+        """
+            读一块表，正不正常由巡检任务判断。没有读出来时，detail 是表盘偏离画面正中多少 rad（往左、往下），照着转过去再看；空着是没有找到
+            ---离旁边同样的表更近的不算：朝向差得多的时候，看到的可能是旁边那一相的
+            ---几张图读出来的差得多，也不算
+        """
         rules, m = self.rules('yard'), self.site.meters[item]
         scale = self.site.scales[m.kind]
         reads = [(yard.read_meter(f.color, f.camera, m, scale, rules), f) for f in frames]
+        near = min((math.dist(m.center, k.center) for i, k in self.site.meters.items() if i != item and k.kind == m.kind), default=99.0)
+        for r, _ in reads:
+            if r['center'] is not None and math.dist(m.center, r['center']) > 0.45 * near:
+                r.update(value=float('nan'), offset=None, center=None)
         good = [k for k in reads if np.isfinite(k[0]['value'])]
-        out = []
-        if good:
+        out, values = [], [r['value'] for r, _ in good]
+        if good and max(values) - min(values) > rules['agree'] * float(scale['range'][1] - scale['range'][0]):
+            read, frame = good[-1]
+            out.append(Finding(item, 'meter', UNKNOWN, unit=scale['unit'], text=f'几张图读出来不一样：{"、".join(f"{v:.2f}" for v in values)}', confidence=0.0, position=tuple(m.center), picture=read['picture'],
+                               kind=m.kind, detail=read['offset']))
+        elif good:
             value = float(np.median([r['value'] for r, _ in good]))
             read, frame = min(good, key=lambda k: abs(k[0]['value'] - value))
             out.append(Finding(item, 'meter', NORMAL, value, unit=scale['unit'], text=f'{value:.2f} {scale["unit"]}'.strip(), confidence=read['sure'], position=tuple(m.center), picture=read['picture'],

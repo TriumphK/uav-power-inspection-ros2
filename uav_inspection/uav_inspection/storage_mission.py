@@ -291,12 +291,17 @@ class StorageMission(Mission):
         """叫停别的，等都退出去，再换上带警戒范围的地图"""
         def stop_others():
             for u in self.uavs:
-                if u != uav and u not in self.leaving and u in self.flights and not self.flights[u].done:
-                    self.flights[u].cancel()
+                flight = self.flights.get(u)    # 先拿到这一段，再看它是不是在往外退。反过来的话，中间它正好开始退，就把退的那一段叫停了
+                if u != uav and flight is not None and not flight.done and u not in self.leaving:
+                    flight.cancel()
 
         def flying():
             stop_others()                   # 刚发出去、还没有被接受的那一段叫不停，过一会儿再叫
-            return [u for u in self.uavs if self.client.mode(u) in FLYING and self.inside(u)]
+            left = [u for u in self.uavs if self.client.mode(u) in FLYING and self.inside(u)]
+            for u in left:                  # 没有在往外退的，再催它退：退的那一段没有飞成，或者停在线上又被风吹进来了
+                if u not in self.leaving and (u not in self.flights or self.flights[u].done):
+                    threading.Thread(target=self.retreat, args=(u,), daemon=True).start()
+            return left
         stop_others()
         self.retreat(uav)
         if not self.client.wait(lambda: not flying(), 60.0, 900.0):
@@ -309,13 +314,16 @@ class StorageMission(Mission):
         self.clear.set()
 
     def retreat(self, uav):
-        """在警戒范围里的，直着退出去；本来就在外面的不动"""
-        if not self.inside(uav):
-            return
-        way = self.site.way_out(self.danger['unit'], self.at(uav), self.toward, float(self.site.danger['away']) + 2.5, self.world)
-        self.leaving.add(uav)
-        self.fly(uav, [waypoint(*way)], 60.0, speed=max(5.0, self.speed))
-        self.leaving.discard(uav)
+        """在警戒范围里的、刚好在线上的，直着退出去；本来就在外面的不动"""
+        away = float(self.site.danger['away'])
+        with self.lock:
+            if uav in self.leaving or self.site.distance(self.danger['unit'], self.at(uav)) > away + 1.0:
+                return
+            self.leaving.add(uav)
+        try:
+            self.fly(uav, [waypoint(*self.site.way_out(self.danger['unit'], self.at(uav), self.toward, away + 2.5, self.world))], 60.0, speed=max(5.0, self.speed))
+        finally:
+            self.leaving.discard(uav)
 
     def step_aside(self, uav):
         """有险情还没有处理完时：在里面的先退，然后等着"""

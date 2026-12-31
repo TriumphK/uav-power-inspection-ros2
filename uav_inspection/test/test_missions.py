@@ -709,7 +709,7 @@ class Sky:
     wait_ready = staticmethod(lambda uavs, timeout: True)
 
 
-def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drift=(), far=False, like=None, vague=(), dead=lambda uav, m: False, foggy=lambda uav, m: False):
+def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drift=(), far=False, like=None, vague=(), dead=lambda uav, m: False, foggy=lambda uav, m: False, prepare=lambda m: None):
     """
         储能站任务，飞行和识别都是假的：站在哪里就看到哪里该看到的。far：30 m 以内就看得出冒烟、特别热，不然要走近了才看得出
         ---drift 是看着有烟、看不准是谁的舱，写 B4-south 就只有从南边看才像
@@ -764,6 +764,7 @@ def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drif
             out.append(x)
         return out
     m.look = look
+    prepare(m)
     m.run()
     return m, {(r.item, r.task): r for r in m.results}
 
@@ -797,6 +798,26 @@ def test_storage_danger_drill(uavs):
     people = {tuple(round(v, 1) for v in r.detail): r for r in m.results if r.task == 'person' and r.detail}
     assert people[53.6, 28.4].level == CRITICAL and people[2.5, 27.2].level == NOTICE
     assert '险情' in m.summary[0] and '1 个人' in m.summary[2]
+
+
+def test_storage_retreat_again():
+    """往外退的那一段被叫停了、没有飞成：再催它退，不能一直停在里面"""
+    broken = []
+
+    def prepare(m):
+        fly = m.client.fly_path
+
+        def flaky(uav, points, **options):
+            flight = fly(uav, points, **options)
+            if m.danger is not None and not m.clear.is_set() and m.inside(uav) and broken.count(uav) < 2:       # 每一架头两次都退不成
+                broken.append(uav)
+                m.client.stop(uav, flight)
+            return flight
+        m.client.fly_path = flaky
+    m, found = storage_of(3, smoke='B6', prepare=prepare)
+    d = m.danger
+    assert broken and d['clear'] - d['at'] < 25.0 and found['B6', 'smoke'].level == CRITICAL
+    assert not any('还没有退出去' in line for _, line in m.log)
 
 
 def test_storage_wind_unknown():
