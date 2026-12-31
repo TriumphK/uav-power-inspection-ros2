@@ -76,36 +76,48 @@ for seed in range(s0,s1):
             if q not in allf or allf[q]['chance']<x['chance']: allf[q]=x
     # 和真的任务一样：每条结论先变成消息再读回来
     first={q:dict(feeder.unpack(Msg(type('F',(),dict(detail=feeder.pack(x),kind=x['kind'],item=x['item'],level=x['level'],text=x['text'],confidence=x['chance']))))) for q,x in allf.items()}
-    down={i for i,k in first if k in ('fallen','broken','missing')}
-    miss=[n for n in S.poles if n not in seen and n not in down]+[s.id for s in S.spans.values() if s.id not in seen and not {s.a,s.b}&down and not any(i==s.id for i,_ in first)]
-    jobs=[(i,x) for (i,_),x in first.items()]+[(i,None) for i in miss]; V=[]
-    for i,x in jobs:
-        at=x['at'] if x and x['kind'] in ('tree','sheet','wires') else None; side=['right','left'][int(rng.integers(2))]
-        for turn in (VIEWS if i in S.poles else ALONG)[side]:
-            p,y,pi=S.view_of(i,turn,at)
-            for _ in range(3): V.append((np.array(p)+rng.normal(0,.08,3),y+math.radians(rng.normal(0,.5)),pi,math.radians(rng.normal(0,.4))))
+    for n in S.poles:                               # 一基杆子只留把握最大的一条
+        ks=sorted((q for q in first if q[0]==n),key=lambda q:first[q]['chance'])
+        for q in ks[:-1]: del first[q]
+    GONE=('fallen','broken','missing'); final=[]
+    def missing():                                  # 没看清的杆子和档；倒了的杆子两边的导线不算，抵近看过的听抵近的
+        last={i:m['kind'] for i,x,m in final if i in S.poles and m}; down={n for n in S.poles if (last[n] in GONE if n in last else any((n,k) in first for k in GONE))}; told={i for i,_,_ in final}
+        return [n for n in S.poles if n not in seen and n not in down and n not in told]+[s.id for s in S.spans.values() if s.id not in seen and s.id not in told and not {s.a,s.b}&down and not any(i==s.id for i,_ in first)]
     def tops(i):
         if i in S.poles: return []
-        o=[]
+        o=[]; last={i:m for i,x,m in final if m and m['kind']=='lean'}
         for n_ in (S.spans[i].a,S.spans[i].b):
-            t=first[n_,'lean']['top'] if (n_,'lean') in first else (0,0,S.height); o+=[t[0],t[1],t[2]-S.height]
+            t=last[n_]['top'] if n_ in last else first[n_,'lean']['top'] if (n_,'lean') in first else (0,0,S.height); o+=[t[0],t[1],t[2]-S.height]
         return o if any(o) else []
-    I=shoot(W+'/scene.bin',V,seed); final=[]
-    for n,(i,x) in enumerate(jobs):
-        good=[]
-        for v in (0,1):
-            e=(rng.normal(0,ep,3),math.radians(rng.normal(0,ey)),*np.radians(rng.normal(0,ea,2))); F=[]
-            for q in range(6*n+3*v,6*n+3*v+3):
-                p,y,pi,r=V[q]; k=Camera.from_fov(480,360,.873); k.t=p+e[0]; k.r=rot(y+e[1],pi+e[2],r+e[3]); F.append(Frame(I[q],k))
-            good+=[feeder.unpack(Msg(f)) for f in ins.close_feeder(F,i,tops(i)) if f.level!=UNKNOWN]
-        if i in D and D[i]['kind']=='wires' and not any(g['kind']=='wires' for g in good): print('   抵近：',i,[(g['kind'],round(g['chance'],2),g['text']) for g in good],tops(i),x and round(x['at']))
-        looks_[i]=[(g['kind'],round(g['lean'],1),round(g['toward']),round(g['chance'],2)) for g in good]
-        final.append((i,x,(merge_pole(good,x,rules) if i in S.poles else merge_span(good,x)) if good else x))
+    def closeup(jobs):
+        V=[]
+        for i,x in jobs:
+            at=x['at'] if x and x['kind'] in ('tree','sheet','wires') else None; side=['right','left'][int(rng.integers(2))]
+            for turn in (VIEWS if i in S.poles else ALONG)[side]:
+                p,y,pi=S.view_of(i,turn,at)
+                for _ in range(3): V.append((np.array(p)+rng.normal(0,.08,3),y+math.radians(rng.normal(0,.5)),pi,math.radians(rng.normal(0,.4))))
+        I=shoot(W+'/scene.bin',V,seed); out=[]
+        for n,(i,x) in enumerate(jobs):
+            good=[]
+            for v in (0,1):
+                e=(rng.normal(0,ep,3),math.radians(rng.normal(0,ey)),*np.radians(rng.normal(0,ea,2))); F=[]
+                for q in range(6*n+3*v,6*n+3*v+3):
+                    p,y,pi,r=V[q]; k=Camera.from_fov(480,360,.873); k.t=p+e[0]; k.r=rot(y+e[1],pi+e[2],r+e[3]); F.append(Frame(I[q],k))
+                good+=[feeder.unpack(Msg(f)) for f in ins.close_feeder(F,i,tops(i)) if f.level!=UNKNOWN]
+            if i in D and D[i]['kind']=='wires' and not any(g['kind']=='wires' for g in good): print('   抵近：',i,[(g['kind'],round(g['chance'],2),g['text']) for g in good],tops(i),x and round(x['at']))
+            looks_[i]=[(g['kind'],round(g['lean'],1),round(g['toward']),round(g['chance'],2)) for g in good]
+            out.append((i,x,(merge_pole(good,x,rules) if i in S.poles else merge_span(good,x)) if good else x))
+        return out
+    miss=missing(); final=closeup([(i,x) for (i,_),x in first.items()]+[(i,None) for i in miss])
+    late=missing()                                  # 沿线看着像倒了、抵近看没有倒的：它两边的导线补上
+    if late: final+=closeup([(i,None) for i in late]); miss+=late
+    miss=[i for i in miss if not any(i==j and m for j,_,m in final)]
     got={}
     for i,x,m in final:
         if m and m['kind']: got.setdefault(i,[]).append(m)
     tot['n']+=len(D); tot['first']+=sum(any(i==d for i,_ in first) for d in D); tot['hit']+=sum(d in got for d in D); tot['type']+=sum(any(m['kind']==D[d]['kind'] for m in got.get(d,[])) for d in D)
-    fp=[(i,m['kind'],round(m['chance'],2)) for i,M in got.items() for m in M if i not in D]; tot['wrong']+=len(fp); tot['far']+=sum(i not in D for i,_ in first); lost=[(d,D[d]['kind'],[(k,round(x['chance'],2)) for (i,k),x in first.items() if i==d]) for d in D if d not in got]; other=[(d,D[d]['kind'],[m['kind'] for m in got[d]]) for d in D if d in got and not any(m['kind']==D[d]['kind'] for m in got[d])]
+    fell={d for d in D if D[d]['kind'] in GONE}; hang=lambda i,m: m['kind']=='wires' and bool({S.spans[i].a,S.spans[i].b}&fell)       # 杆子真的倒了，旁边那一档的线也真的落地了，不算误报
+    fp=[(i,m['kind'],round(m['chance'],2)) for i,M in got.items() for m in M if i not in D and not hang(i,m)]; tot['wrong']+=len(fp); tot['far']+=sum(i not in D for i,_ in first); lost=[(d,D[d]['kind'],[(k,round(x['chance'],2)) for (i,k),x in first.items() if i==d]) for d in D if d not in got]; other=[(d,D[d]['kind'],[m['kind'] for m in got[d]]) for d in D if d in got and not any(m['kind']==D[d]['kind'] for m in got[d])]
     for d in D:
         for m in got.get(d,[]):
             if D[d]['kind']=='lean' and m['kind']=='lean' and abs(m['lean']-c['poles'][d]['angle'])>1.5: print('   歪：',d,'真',round(c['poles'][d]['angle'],1),round(c['poles'][d]['toward']),'报',round(m['lean'],1),round(m['toward']),'沿线',[(round(x['lean'],1),round(x['toward']),round(x['chance'],2)) for (i,_),x in first.items() if i==d],'抵近',[g_ for g_ in looks_.get(d,[])])

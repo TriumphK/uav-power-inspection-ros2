@@ -80,15 +80,24 @@ class FeederMission(Mission):
             self.seen.update(response.seen)
             for item in response.seen:
                 self.viewer.setdefault(item, uav)
-            for r in response.results:
-                old = self.first.get((r.item, r.kind))
-                if old is None or r.confidence > old.confidence:        # 两段都看到的那一基，听把握大的
+            for r in response.results:          # 两段都看到的那一基，听把握大的；一基杆子只留一条，不能又是歪了又是倒了
+                same = [k for k in self.first if k[0] == r.item and (k[1] == r.kind or r.item in self.site.poles)]
+                if all(r.confidence > self.first[k].confidence for k in same):
+                    for k in same:
+                        del self.first[k]
                     self.first[r.item, r.kind] = r
         self.say(f'uav{uav} 看完 {area}：' + ('；'.join(f'{r.item} {r.text}' for r in response.results) or '没有看到问题'))
 
+    def down(self):
+        """倒了、断了、不见了的杆子。抵近看过的听抵近的，没有看过的听沿线的"""
+        gone = ('fallen', 'broken', 'missing')
+        final = {r.item: r.kind for r in self.results if r.item in self.site.poles and r.level != UNKNOWN}
+        first = {r.item for r in self.first.values() if r.kind in gone}
+        return {n for n in self.site.poles if (final[n] in gone if n in final else n in first)}
+
     def missing(self):
         """没有看清楚的杆子和档。倒了的杆子两边的导线落在地上，本来就看不全，不算"""
-        down = {r.item for r in self.first.values() if r.kind in ('fallen', 'broken', 'missing')}
+        down = self.down()
         spans = [s.id for s in self.site.spans.values() if s.id not in self.seen and not {s.a, s.b} & down and not any(i == s.id for i, _ in self.first)]
         return [n for n in self.site.poles if n not in self.seen and n not in down] + spans
 
@@ -98,7 +107,16 @@ class FeederMission(Mission):
 
     # ---------- 抵近 ----------
     def close_up(self):
-        jobs = [(r.item, r) for r in self.first.values()] + [(i, None) for i in self.missing()]
+        self.close_jobs([(r.item, r) for r in self.first.values()] + [(i, None) for i in self.missing()])
+        # 沿线看着像倒了、抵近看没有倒的：它两边的导线刚才都没有管，补上
+        told = {r.item for r in self.results}
+        rest = [i for i in self.missing() if i not in told]
+        if rest:
+            self.say(f'{"、".join(rest)} 旁边的杆子没有倒，导线也要看')
+            self.close_jobs([(i, None) for i in rest])
+
+    def close_jobs(self, jobs):
+        """分给几架去抵近看，每一处都写一条结论"""
         uavs = self.able()
         done = set()
         if self.close_look and jobs and uavs:
@@ -124,7 +142,7 @@ class FeederMission(Mission):
             return []
         out = []
         for n in (self.site.spans[item].a, self.site.spans[item].b):
-            r = self.first.get((n, 'lean'))
+            r = next((r for r in self.results if r.item == n and r.kind == 'lean'), None) or self.first.get((n, 'lean'))
             x, y, z = feeder.unpack(r)['top'] if r is not None else (0.0, 0.0, self.site.height)
             out += [x, y, z - self.site.height]
         return out if any(out) else []

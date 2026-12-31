@@ -542,6 +542,39 @@ def test_feeder_missing():
     assert m.tops('K1-K2') == [] and m.tops('K9') == []
 
 
+def test_feeder_pole_not_down():
+    """沿线看着像倒了、抵近看只是歪了的杆子：它两边的导线刚才没有管，要补看一遍。看出断线就报，还是看不清就写没看清，不能什么都不说"""
+    def survey(chance):
+        m = bare(FeederMission, 'feeder_10kv', [1, 2, 3])
+        m.rules, m.crews, m.viewer, m.first, m.close_look, asked = m.load_rules('feeder'), 1, {}, {}, True, []
+        m.seen = set()
+        m.client.states = {u: SimpleNamespace(position=Point(x=0.0, y=0.0, z=20.0)) for u in m.uavs}
+        up, over = damage('K4', 'lean'), damage('K4', 'fallen')
+        up.detail, over.detail = [0.0, -2.5, 11.0, 12.0, 4.7, 0.0, 0.0, 0.0, 5.0], [0.0, -11.0, 1.0, 85.0, 4.7, 0.0, 0.0, 0.0, 3.0]
+        up.confidence, over.confidence = 0.6, 0.7
+        whole = set(m.site.poles) | set(m.site.spans)
+        for r, seen in ((up, whole - {'K4-A1'}), (over, set())):
+            m.collect(1, SimpleNamespace(results=[r], seen=sorted(seen)), 'K1-K6')
+        assert list(m.first) == [('K4', 'fallen')] and m.missing() == []        # 两段看到的不一样，只留把握大的一条
+
+        def look(uav, area, items, tasks, close=False, pitch=0.0, state=()):
+            asked.append((items[0], tuple(state)))
+            r = damage(items[0], 'lean') if items == ['K4'] else damage(items[0], 'wires')
+            r.detail, r.confidence = (up.detail, 0.95) if items == ['K4'] else ([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 20.0, 3.0, 3.0], chance)
+            r.level = r.level if r.confidence > 0.5 else UNKNOWN
+            return [r]
+        m.look = look
+        m.close_up()
+        m.wrap_up()
+        return m, {r.item: r for r in m.results if r.item}, asked
+    m, found, asked = survey(0.9)
+    assert found['K4'].kind == 'lean' and sum(r.item == 'K4' for r in m.results) == 1
+    assert found['K4-A1'].kind == 'wires' and found['K4-A1'].level == CRITICAL and m.unseen == []
+    assert any(asked[-1][1]) and asked[-1][0] == 'K4-A1'                        # 告诉机载电脑 K4 的杆梢偏了多少，照着去找导线
+    m, found, _ = survey(0.2)
+    assert found['K4-A1'].level == UNKNOWN and m.unseen == ['K4-A1'] and any('K4-A1' in line for line in m.summary)
+
+
 # ---------- 变电站 ----------
 @pytest.fixture
 def yard():
