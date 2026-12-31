@@ -458,15 +458,21 @@ class StorageMission(Mission):
         self.keep(uav, unit, [r for r in results if r.task == 'person'])
 
     def which(self, places):
-        """报警时那一眼、盯着看的几个地方合起来，烟最像是从哪个舱冒出来的：(舱, 合起来像的程度)。哪个舱外面特别热是看得准的，热的就是它，不用改"""
+        """
+            盯着看的两个地方合起来，烟最像是从哪个舱冒出来的：(舱, 合起来像的程度)。只有一个地方看到过烟的，加上报警时那一眼
+            ---报警时那一眼只有一张图，烟常常没有拍全，两个地方都看到了就不用它
+            ---哪个舱外面特别热是看得准的，热的就是它，不用改
+        """
         unit, rise = self.danger['unit'], self.storage_rules['alarm']['rise']
         if self.danger['why'] != '在冒烟' or any(k.hot - self.ambient >= rise for k in self.danger['looks']):
             return unit, {}
-        views = [self.danger['like']]
+        views = []
         for likes in places:
             seen = [v for v in likes if v]                          # 这个地方看不到烟的几次不算
-            views.append({k: sum(v[k] for v in seen) / len(seen) for k in self.cabins} if seen else {})
-        views = [v for v in views if v]
+            if seen:
+                views.append({k: sum(v[k] for v in seen) / len(seen) for k in self.cabins})
+        if len(views) < 2 and self.danger['like']:
+            views.append(self.danger['like'])
         total = {k: sum(v.get(k, 0.0) for v in views) / max(1, len(views)) for k in self.cabins}
         best = max(total, key=total.get)
         return (best if total[best] > 0.3 and total[best] > 1.02 * total[unit] else unit), total
@@ -487,11 +493,15 @@ class StorageMission(Mission):
                 self.clear.clear()
                 d.update(unit=unit, units=[unit] + rest, sure=True, looks=[])
             self.fence_off(uav)
-        elif [unit] + rest != old:
-            self.say(f'换了地方看，冒烟的是 {unit}' + (f'，不过还分不清是不是 {"、".join(rest)}' if rest else f'，不是 {"、".join(k for k in old if k != unit)}') + '，警戒范围缩小')
+        else:
             d.update(unit=unit, units=[unit] + rest)
-            self.draw_map()
-            self.reopen()
+            out = [k for k in old if k not in d['units']]
+            if out:
+                self.say(f'换了地方看，冒烟的是 {unit}' + (f'，也可能是 {"、".join(rest)}' if rest else '') + f'，不是 {"、".join(out)}，警戒范围缩小')
+                self.draw_map()
+                self.reopen()
+            elif rest:
+                self.say(f'换了地方看，还是分不清是 {self.named()} 里的哪一个，都接着围着')
         d['sure'] = True
         return moved
 

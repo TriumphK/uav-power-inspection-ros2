@@ -556,7 +556,7 @@ class Inspector:
             found = []
             for box in self.crowd(f.color):
                 x, y = person.locate(f.camera, box)
-                if self.bushing(f.camera, box) or f.celsius is not None and not self.warm(f, box, (x, y)):
+                if self.bushing(f.camera, box) or person.too_tall(f.camera, box, (x, y)) or not self.warm(f, box, (x, y)):
                     continue        # 不热的不是真人
                 found.append((x, y, box))
             if picture is None or len(found) > len(best):
@@ -572,7 +572,12 @@ class Inspector:
                        confidence=max(b[4] for _, _, b in best), position=(best[0][0], best[0][1], 0.0), picture=picture, detail=tuple(v for x, y, _ in best for v in (x, y)))
 
     def warm(self, frame, box, place):
-        """可见光图上的框，换到红外图上看热不热。人离得近，两个相机的位置差一点也不能忽略"""
+        """
+            可见光图上的框，换到红外图上看热不热。人离得近，两个相机的位置差一点也不能忽略
+            ---没有红外图，或者天热、人和周围差不多热，就看不出来，不能拿这个说他不是人
+        """
+        if frame.celsius is None or self.room_temperature(frame) > person.HOT:
+            return True
         u, v = 0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3])
         ray = frame.camera.ray(u, v)
         distance = np.hypot(place[0] - frame.camera.t[0], place[1] - frame.camera.t[1]) / max(1e-6, np.hypot(ray[0], ray[1]))

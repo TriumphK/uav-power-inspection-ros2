@@ -942,6 +942,28 @@ def test_smoke_source():
     assert unsure['B5'] > 0.3
 
 
+@pytest.mark.parametrize('ambient', [22.0, 31.0])
+def test_person_on_a_hot_day(ambient):
+    """天热的时候人和周围差不多热，热像图上看不出来：不能因为这个就说没有人。天凉的时候，不热的还是不算。远处的树什么时候都不算"""
+    s = site('storage_station')
+    inspector, camera = Inspector(s, SHARE, ambient), Camera.from_fov(480, 360, 0.873)
+    camera.t, camera.r = np.array([20.0, 0.0, 8.0]), yaw_rotation(math.radians(90.0)) @ pitch_rotation(math.radians(20.0)) @ OPTICAL
+    def box(x, y, high, wide):
+        uv, _ = camera.project([(x, y, high), (x, y, 0.0)])
+        half = 0.5 * wide * camera.fx / float(np.linalg.norm(camera.t - [x, y, 1.0]))
+        return uv[0, 0] - half, uv[0, 1], uv[0, 0] + half, uv[1, 1], 0.7
+    image, heat = np.zeros((360, 480, 3), np.uint8), np.full((240, 320), ambient, np.float32)
+    real, painted, tree = box(20.0, 14.0, 1.7, 0.5), box(23.0, 15.0, 1.7, 0.5), box(8.0, 90.0, 9.0, 3.0)
+    warm = Camera.from_fov(320, 240, 0.873)
+    warm.t, warm.r = camera.t, camera.r
+    uv, _ = warm.project([(20.0, 14.0, 1.7), (20.0, 14.0, 0.0)])
+    heat[int(uv[0, 1]):int(uv[1, 1]), int(uv[0, 0]) - 6:int(uv[0, 0]) + 6] = 33.5
+    inspector.crowds = [(image, [real, painted, tree])]
+    found = inspector.person([Frame(image, camera, heat, warm)])
+    places = [(round(x), round(y)) for x, y in np.reshape(found.detail, (-1, 2))]
+    assert places == ([(20, 14)] if ambient < 28.0 else [(20, 14), (23, 15)]) and found.level == thermal.NOTICE
+
+
 def test_bushing_is_not_a_person():
     """变压器顶上的套管远远看着像半个人；站在旁边、站在后面露出大半身的是真人"""
     s = site('storage_station')
