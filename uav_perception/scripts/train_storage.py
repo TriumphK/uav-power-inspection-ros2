@@ -103,7 +103,7 @@ def exam_smoke(path, items):
         chance = net(image)
         spent += time.perf_counter() - start
         count, labels, stats, _ = cv2.connectedComponentsWithStats((chance > 0.5).astype(np.uint8), connectivity=8)
-        found = any(stats[k, cv2.CC_STAT_AREA] >= 9 and chance[labels == k].mean() >= 0.7 for k in range(1, count))
+        found = any(stats[k, cv2.CC_STAT_AREA] >= 9 and chance[labels == k].mean() >= 0.8 for k in range(1, count))
         amount = int((truth == 1).sum())
         if amount >= 15:
             hit[0] += found
