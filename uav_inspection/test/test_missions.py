@@ -80,7 +80,7 @@ def bare(kind, site, uavs):
     m.node = SimpleNamespace(get_logger=lambda: SimpleNamespace(info=lambda text: None),
                              get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: InspectionResult().header.stamp)))
     m.publisher = SimpleNamespace(publish=lambda r: None)
-    m.summary, m.titles, m.scanning, m.flights = [], {}, {}, {}
+    m.summary, m.titles, m.scanning, m.flights, m.blind = [], {}, {}, {}, {u: 0 for u in uavs}
     with open(os.path.join(get_package_share_directory('uav_perception'), 'config', 'thermal.yaml'), encoding='utf-8') as f:
         m.rules = yaml.safe_load(f)
     return m
@@ -420,6 +420,20 @@ def test_repair_order():
     assert '没有看到要停电处理的问题' in repair.words(site, [damage('B4', 'lean', NOTICE, 8.0)])[0]
 
 
+def test_repair_unseen():
+    """一段里有没看清的，不能说这一段可以先送电：先去看，看过了才能送"""
+    site = site_of('feeder_10kv')
+    found = [damage('B3', 'fallen')]                # 只有 B 线有问题，别的四段本来都可以先送电
+    assert repair.plan(site, found)['now'] == ['K1', 'K4', 'K6', 'A1']
+    p = repair.plan(site, found, unseen=['A2', 'A2-A3'])
+    assert p['now'] == ['K1', 'K4', 'K6'] and set(p['open']) == {'A1', 'B1'} == {z for z, *_ in p['steps']}
+    text = repair.words(site, found, unseen=['A2', 'A2-A3'])
+    assert 'A2、A2-A3 2 处没有看清' in text[1] and '才能送电' in text[1] and 'A1 段' not in text[0]
+    assert repair.plan(site, found, unseen=['K4'])['now'] == ['K1']         # 上面那段没看清，下面的也送不了
+    text = repair.words(site, [], unseen=['K2'])            # 一处问题都没有，但是头一段没看清
+    assert '没看清的' in text[0] and '没有看到要停电处理的问题' not in ''.join(text)
+
+
 def looked(kind, chance, top=(0.0, 0.0, 10.0), level=CRITICAL, at=20.0, count=0.0):
     return {'kind': kind, 'chance': chance, 'top': top, 'level': level, 'at': at, 'count': count, 'text': kind or '好的', 'lean': 0.0, 'toward': 0.0, 'looks': 3.0}
 
@@ -450,7 +464,7 @@ def test_feeder_missing():
     m.wrap_up()
     whole = {r.area: r for r in m.results if not r.item}
     assert whole['B'].level == UNKNOWN and 'B2-B3' in whole['B'].text and whole['A'].level == NORMAL
-    assert any('K5' in line for line in m.summary)
+    assert any('K5' in line for line in m.summary) and any('B2-B3 1 处没有看清' in line for line in m.summary)
     lean = damage('K9', 'lean')             # 歪了的杆子两边的导线：告诉机载电脑杆梢偏了多少
     lean.detail = [1.5, -2.0, m.site.height - 0.5, 14.0, 5.0, 0.0, 0.0, 0.0, 4.0]
     m.first['K9', 'lean'] = lean
@@ -556,6 +570,17 @@ def test_yard_two_unsure_looks(yard):
     assert found['1311-A', 'switch'].level == UNKNOWN and found['1311-B', 'switch'].level == NORMAL and found['1311-B', 'switch'].value == pytest.approx(1.5)
 
 
+def test_yard_dead_camera(yard):
+    """相机坏了：每一项都写没看成，没有一项写正常；不会在每块表前面转来转去地找"""
+    def look(uav, area, items, tasks, **_):
+        yard.blind[uav] += 1
+        return [yard.unknown(uav, area, i, t, '没有能用的图') for t in tasks for i in items]
+    keys = set(visit(yard, '131'))
+    yard.results, yard.flown, yard.look = [], [], look
+    found = visit(yard, '131')
+    assert set(found) == keys and all(r.level == UNKNOWN for r in found.values()) and len(yard.flown) <= 3
+
+
 # ---------- 储能站 ----------
 class Sky:
     """假的天空：时间自己走，几架按直线飞。几个线程可以一起用"""
@@ -628,11 +653,12 @@ class Sky:
     wait_ready = staticmethod(lambda uavs, timeout: True)
 
 
-def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drift=(), far=False, like=None, vague=()):
+def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drift=(), far=False, like=None, vague=(), dead=lambda uav, m: False):
     """
         储能站任务，飞行和识别都是假的：站在哪里就看到哪里该看到的。far：30 m 以内就看得出冒烟、特别热，不然要走近了才看得出
         ---drift 是看着有烟、看不准是谁的舱，写 B4-south 就只有从南边看才像
         ---like(眼睛在哪里) 给出烟像从各个舱冒出来的程度 {舱: 0 到 1}，最像的那个离得比 45 m 还远就是看不准。vague 是第一次看不清门的舱
+        ---dead(几号机, 任务) 是相机坏了没有
     """
     node = MagicMock()
     node.get_clock.return_value.now.return_value.to_msg.return_value = InspectionResult().header.stamp
@@ -642,6 +668,10 @@ def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drif
 
     def look(uav, area, items, tasks, close=False, pitch=0.0, state=(), tries=2):
         m.client.sleep(1.0)
+        if dead(uav, m):
+            m.blind[uav] += 1
+            return [m.unknown(uav, area, i, t, '没有能用的图', close) for t in tasks for i in (items if t != 'person' else [''])]
+        m.blind[uav] = 0
         unit, eye = items[0], m.at(uav)
         clear = s.distance(unit, eye) < (30.0 if far else 13.0) or m.danger is not None
         m.asked.append((m.client.now(), uav, unit, tuple(tasks)))
@@ -781,6 +811,24 @@ def test_storage_drifting_smoke():
     assert m.danger['unit'] == 'A3' and found['B6', 'smoke'].level == NORMAL and 'A3' in found['B6', 'smoke'].text
     m, found = storage_of(1, drift=['B6'])
     assert m.danger is None and found['B6', 'smoke'].level == CRITICAL and '看不出来是哪个舱' in m.summary[0]
+
+
+def test_storage_dead_camera():
+    """有一架的相机坏了：看不见就不靠近，先回去，它拿的舱别的看完；全坏了就一个舱都不能算没事"""
+    m, found = storage_of(3, dead=lambda uav, _: uav == 2)
+    assert {k for k, t in found if t == 'temperature'} == set(m.site.parts) and all(r.level == NORMAL for r in found.values()) and not m.left
+    stops = [s.position for u in m.site.units for s in m.site.stops(u)]
+    assert not any(math.dist((p.x, p.y, p.z), s) < 0.5 for _, u, p in m.client.targets if u == 2 for s in stops)
+    m, found = storage_of(2, dead=lambda *_: True)
+    assert {k for k, t in found} == set(m.site.units) and all(r.level == UNKNOWN for r in found.values()) and f'{len(m.site.units)} 个舱没有看成' in m.summary[0]
+
+
+def test_storage_camera_dies_watching():
+    """盯着看的时候相机坏了：没有看成的不能写成“没有再看到烟”"""
+    for n, words in ((2, '看了 2 次，2 次有烟'), (0, '没有盯着看成')):
+        m, found = storage_of(1, smoke='B6', far=True, dead=lambda _, m: m.danger is not None and len(m.danger['looks']) >= n)
+        text = found['B6', 'smoke'].text
+        assert words in text and '没有再看到烟' not in text and any('请人马上去看着' in line for _, line in m.log)
 
 
 def test_storage_hot_only():

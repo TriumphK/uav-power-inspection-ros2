@@ -10,6 +10,7 @@ import yaml
 from uav_landing.markers import cabinet_label, enlarge
 from uav_perception import blade, blade_painter, feeder, feeder_painter, insulator, person, solar, storage, storage_painter, thermal, yard
 from uav_perception.camera import OPTICAL, Camera, pitch_rotation, yaw_rotation
+from uav_perception.check import Checker
 from uav_perception.inspector import Frame, Inspector
 from uav_perception.panel import PanelReader
 from uav_perception.string_painter import paint
@@ -147,6 +148,24 @@ def test_decode():
     r = insulator.decode(score, discs)
     assert r['seen'] and r['missing'] == [6] and r['burnt'] == [9, 10]
     assert not insulator.decode(np.full((4, label.size), 0.25), discs)['seen']
+
+
+def test_checker():
+    """不能用的图要认得出来，不然什么问题都看不到，坏的也说成正常；好的图不能冤枉"""
+    rng = np.random.default_rng(3)
+    good = lambda: np.clip(rng.normal(0.0, 2.0, (360, 480, 3)) + np.linspace(90.0, 150.0, 480)[None, :, None], 0, 255).astype(np.uint8)
+    warm = np.full((240, 320), 24.0)
+    c = Checker()
+    assert [c.fault('front', t, good(), warm) for t in (1.0, 1.1, 1.2)] == [''] * 3
+    noise = lambda level: np.clip(rng.normal(level, 2.0, (360, 480, 3)), 0, 255).astype(np.uint8)
+    assert '黑' in c.fault('front', 2.0, noise(0.0)) and '一个颜色' in c.fault('front', 2.1, noise(180.0))
+    blue = np.zeros((360, 480, 3), np.uint8)
+    blue[..., 0] = 255                      # 没有信号时的蓝屏
+    assert '一个颜色' in c.fault('front', 2.2, blue)
+    stuck = good()
+    assert c.fault('front', 3.0, stuck) == '' and '一直不变' in c.fault('front', 3.1, stuck) and '一直不变' in c.fault('front', 3.2, stuck)
+    assert c.fault('zoom', 3.3, stuck) == '' and c.fault('front', 3.4, good()) == ''        # 每个相机各查各的，好了就接着用
+    assert '热像仪' in c.fault('front', 4.0, good(), np.full((240, 320), -273.15)) and '热像仪' in c.fault('front', 4.1, good(), np.full((240, 320), 382.2))
 
 
 def test_cut_strip():

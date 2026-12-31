@@ -90,6 +90,9 @@ class StorageMission(Mission):
         """一架的流程：一个舱一个舱地看，没有了就自己回去"""
         while True:
             self.step_aside(uav)
+            if self.blind[uav]:             # 看不见还往前飞，冒烟了也不知道；一直拿着舱，别的也看不了
+                self.say(f'uav{uav} 的相机看不了，先回去，没有看的留给别的')
+                break
             unit = self.next_unit(uav)
             if unit is None:
                 break
@@ -97,6 +100,8 @@ class StorageMission(Mission):
                 self.visit(uav, unit)
             except Exception as e:          # 这个舱出了问题，下一个接着看
                 self.say(f'uav{uav} 看 {unit} 出错：{e!r}')
+        with self.lock:
+            self.busy.discard(uav)
         self.client.command(uav, 6)         # UavCommand.HOME，不等别的
 
     def look_ahead(self, uav, unit):
@@ -106,7 +111,7 @@ class StorageMission(Mission):
                 return
             results = self.see(uav, unit, stop, FAR)
             self.keep(uav, unit, [r for r in results if r.task == 'person'])
-            if self.act(uav, results):
+            if self.act(uav, results) or self.blind[uav]:       # 前面有没有烟不知道，不能再往前
                 return
 
     def act(self, uav, results):
@@ -132,6 +137,8 @@ class StorageMission(Mission):
             again = self.see(uav, unit, stop, FAR)
             self.keep(uav, unit, [r for r in again if r.task == 'person' or r.task == 'smoke' and r.level == CRITICAL])
             why = self.trouble(again)
+            if self.blind[uav]:             # 没有看成，不等于没有烟
+                return False
             if why is None and any(s.task == 'smoke' and s.level == CRITICAL for s in again):
                 self.say(f'uav{uav} 换个地方看，还是有烟，还是看不准是哪个舱的')
                 return False
@@ -148,7 +155,10 @@ class StorageMission(Mission):
         self.look_ahead(uav, unit)
         stops = sorted(self.site.stops(unit), key=lambda s: math.dist(s.position, self.at(uav)))
         missed = 0
-        for stop in stops:
+        for k, stop in enumerate(stops):
+            if self.blind[uav]:             # 相机看不了，不靠近。一眼都没有看的放回去，让别的来看
+                missed += len(stops) - k
+                break
             self.step_aside(uav)
             if not self.allowed(stop):
                 missed += 1
@@ -163,16 +173,24 @@ class StorageMission(Mission):
                     missed += 1
                     continue
             results = self.see(uav, unit, stop)
+            if self.blind[uav] and all(r.level == UNKNOWN for r in results):
+                missed += 1
+                continue
             self.keep(uav, unit, results)
             self.act(uav, results)
-        if missed:
-            with self.lock:
+        with self.lock:
+            if self.blind[uav] and missed == len(stops):
+                self.left.append(unit)
+            elif missed:
                 self.skipped[unit] = missed
 
     def see(self, uav, unit, stop, tasks=TASKS):
-        """看一眼。只有一张图上像是有烟的，马上再看一次；哪扇门没有看清，多半是在画面边上没有拍全，对着它再看一次"""
+        """看一眼，没有看成就再看一次。只有一张图上像是有烟的，马上再看一次；哪扇门没有看清，多半是在画面边上没有拍全，对着它再看一次"""
         state = [self.toward] if self.toward is not None else []
-        results = self.look(uav, unit, [unit], tasks, pitch=stop.pitch, state=state)
+        for _ in range(2):
+            results = self.look(uav, unit, [unit], tasks, pitch=stop.pitch, state=state)
+            if not self.blind[uav]:
+                break
         if any(r.task == 'smoke' and r.level == UNKNOWN and r.kind for r in results):
             results = [r for r in results if r.task != 'smoke'] + self.look(uav, unit, [unit], ['smoke'], pitch=stop.pitch, state=state)
         for r in [r for r in results if r.task == 'door' and r.level == UNKNOWN and r.detail]:
@@ -325,6 +343,9 @@ class StorageMission(Mission):
             began, places, wrong = self.client.now(), [[]], None    # places：在每个地方看的几次，烟像从各个舱冒出来的程度
             while wrong is None:
                 self.stare(uav, unit, stop, places[-1], len(places))
+                if self.blind[uav] > 2:
+                    self.say(f'uav{uav} 的相机看不了，{unit} 要请人马上去看着')
+                    return
                 if again is not None and len(places[-1]) >= 3:      # 换个地方看，去不了就回来
                     if go(again):
                         stop = again
@@ -351,6 +372,8 @@ class StorageMission(Mission):
         """盯着看一眼，记下来"""
         known = self.danger['why'] == '在冒烟' or any(k.smoke for k in self.danger['looks'])        # 已经看到过烟了，还在不在就放松一点看
         results = self.look(uav, unit, [unit], FAR, pitch=stop.pitch, state=[self.toward if self.toward is not None else NAN, float(known)])
+        if self.blind[uav]:                 # 没有看成的不算，不然会写成“没有再看到烟”
+            return
         smoke = next((r for r in results if r.task == 'smoke'), None)
         seen = smoke is not None and smoke.level == CRITICAL
         hot = [r.value for r in results if r.task == 'temperature' and r.level != UNKNOWN and r.kind == 'skin']
@@ -402,11 +425,17 @@ class StorageMission(Mission):
             for u in self.left:
                 self.skipped[u] = len(self.site.stops(u))
         for u, n in self.skipped.items():
-            why = f'离 {d["unit"]} 太近，没有过去看' if d is not None else '没有飞到'
+            why = '没有看成' if all(self.allowed(s) for s in self.site.stops(u)) else f'离 {d["unit"]} 太近，没有过去看'
             self.conclude(self.unknown(0, u, u, 'cabin', why if n >= len(self.site.stops(u)) else why + f'（少看了 {n} 个角）'))
         if d is None:
             loose = [r.item for r in self.smoke.values() if r.kind == 'drift' and r.level == CRITICAL]
-            self.summary.append(f'**看到有烟，看不出来是哪个舱冒的**：看 {"、".join(loose)} 的时候看到的，马上派人核对。' if loose else '没有发现冒烟，也没有哪个舱外面特别热。')
+            blind = [u for u in self.site.units if u in self.skipped or u not in self.smoke or self.smoke[u].level == UNKNOWN]
+            if loose:
+                self.summary.append(f'**看到有烟，看不出来是哪个舱冒的**：看 {"、".join(loose)} 的时候看到的，马上派人核对。')
+            elif len(blind) < len(self.site.units):
+                self.summary.append(('看过的舱里，' if blind else '') + '没有发现冒烟，也没有哪个舱外面特别热。')
+            if blind:
+                self.summary.append(f'**{len(blind)} 个舱没有看成或者没有看全，不能算没事**：{"、".join(blind)}。')
             return
         self.conclude(self.verdict())
         near = [(x, y) for x, y, *_ in self.people if self.site.distance(d['unit'], (x, y)) < reach]

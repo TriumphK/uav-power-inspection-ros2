@@ -1,0 +1,8 @@
+#!/bin/bash
+# exam.sh yard|storage 从 到：随机的情况一种一种地考，三架从头到尾跑，结果在 /tmp/exam_*.txt
+K=$1; H=$(cd "$(dirname "$0")"; pwd); O=/tmp/exam_$K.txt; : > $O; case $K in yard) S=substation_110kv;; storage) S=storage_station;; esac
+for k in $(seq $2 $3); do
+  F=/tmp/rand_${K}_$k.yaml; W=$(python3 $H/rand_$K.py $k $F); A=$(grep '^ambient' $F | cut -d' ' -f2); X="ambient:=$A"; [ $K = storage ] && X="$X wind_toward:=$W"
+  echo "== 随机 $k：$X$([ $K = storage ] && grep '^  unit:' $F)" >> $O; python3 $H/make_scene.py $S $F > /dev/null
+  XARGS="$X" VC_BIAS=0.2,1.5,0.5 VC_SEED=$((k+20)) LIMIT=130 bash $H/run.sh 3 $K >> $O 2>&1
+done; python3 $H/make_scene.py $S > /dev/null; echo done >> $O

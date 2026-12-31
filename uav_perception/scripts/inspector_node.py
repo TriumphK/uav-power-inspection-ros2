@@ -24,6 +24,7 @@ from std_msgs.msg import Float32
 from uav_interfaces.msg import InspectionResult
 from uav_interfaces.srv import Inspect, Scan
 from uav_perception.camera import Camera, pitch_rotation, rotation
+from uav_perception.check import Checker
 from uav_perception.inspector import Frame, Inspector, thumbnail
 from uav_perception.thermal import NORMAL, to_celsius
 from uav_sites import load_site
@@ -34,6 +35,7 @@ from uav_sites import load_site
     ---scan：一边飞一边看，来一张算一张，不用停；叫停的时候答复这一路看到了什么
     ---装了云台时，先把云台转到请求里写的角度，转到了才拍；照片是哪个角度拍的，按云台自己报的算
     ---看表用长焦，别的用广角，看热不热再加上热像仪；用哪个才订阅哪个
+    ---图是黑的、一个颜色、一直不变，热像仪的数低得不可能：当成没有拍到，不拿去看，不然会把坏的也说成正常
     ---没有请求时什么都不订阅，几乎不占机载电脑，Gazebo 也不渲染相机
     ---时间都用图像、定位自己带的，不订阅 /clock（仿真里它每秒 250 次，Python 光收它就要占半个核）
     ---有问题的裁一张图留在机载电脑的 folder 里；答复里只有结果，再附一张更小的图
@@ -60,6 +62,7 @@ class Job(threading.Thread):
         self.stop = threading.Event()
         self.images = self.raw = 0
         self.spent = 0.0
+        self.fault = ''                 # 有不能用的图，为什么
         self.error = ''
         self.last = node.newest()       # 只看开始以后拍的
         self.started = time.monotonic()
@@ -71,8 +74,9 @@ class Job(threading.Thread):
                 if pair is None:
                     time.sleep(0.01)
                     continue
-                self.last, frame, raw = pair
+                self.last, frame, raw, fault = pair
                 if frame is None:
+                    self.fault = fault or self.fault
                     continue
                 start = time.perf_counter()
                 self.scan.add(frame)
@@ -102,6 +106,8 @@ class InspectorNode(Node):
         ambient = self.declare_parameter('ambient', float('nan')).value     # 环境温度，不知道就从图里估
         self.folder = os.path.join(folder, f'uav{self.id}')
         self.inspector = Inspector(load_site(site_file), get_package_share_directory('uav_perception'), None if math.isnan(ambient) else ambient)
+
+        self.checker = Checker()
 
         self.lock = threading.Lock()
         self.odoms = deque(maxlen=250)
@@ -231,20 +237,22 @@ class InspectorNode(Node):
         return out
 
     def next_pair(self, after, need_thermal, pitch):
-        """边飞边看用：最新的、已经知道位姿的一对。返回 (时间, 图, 多少字节)；不能用的图是 None，时间往后走"""
+        """边飞边看用：最新的、已经知道位姿的一对。返回 (时间, 图, 多少字节, 图坏了的话为什么)；不能用的图是 None，时间往后走"""
         self.point(pitch)
         for stamp, f, t in reversed(self.pairs(need_thermal, after)):
             pose = self.pose_at(stamp)
             if pose is None:
                 continue
             if pose[3] > 0.5 or not self.aimed(pose, pitch):
-                return stamp, None, 0       # 正在转弯，或者云台还没有转到
-            return stamp, self.to_frame(f, pose, t), len(f.data) + (len(t.data) if t else 0)
+                return stamp, None, 0, ''       # 正在转弯，或者云台还没有转到
+            frame = self.to_frame(f, pose, t)
+            fault = self.checker.fault('front', stamp, frame.color, frame.celsius)
+            return stamp, None if fault else frame, len(f.data) + (len(t.data) if t else 0), fault
         return None
 
     def take(self, need_thermal, pitch=0.0, shots=2, timeout=8.0, main='front'):
-        """等停稳以后拍几组，一组是时间最接近的一张可见光、一张红外"""
-        frames, used, raw = [], set(), 0
+        """等停稳以后拍几组，一组是时间最接近的一张可见光、一张红外。返回 (图, 多少字节, 图坏了的话为什么)"""
+        frames, used, raw, fault, broken = [], set(), 0, '', None      # broken：从什么时候起图都是坏的
         wall = time.monotonic()
         while self.newest() is None and time.monotonic() - wall < 10.0 and rclpy.ok():
             time.sleep(0.02)
@@ -260,11 +268,19 @@ class InspectorNode(Node):
                 used.add(stamp)
                 if pose[2] > self.steady_speed or pose[3] > 0.3 or not self.aimed(pose, pitch):
                     continue        # 还在动，不要
-                frames.append(self.to_frame(f, pose, t, main))
+                frame = self.to_frame(f, pose, t, main)
                 raw += len(f.data) + (len(t.data) if t else 0)
+                fault = self.checker.fault(main, stamp, frame.color, frame.celsius)
+                if fault:           # 前面拍的多半也是坏的，都不要
+                    frames, broken = [], stamp if broken is None else broken
+                    continue
+                broken = None
+                frames.append(frame)
                 if len(frames) >= shots:
                     break
-        return frames, raw
+            if broken is not None and now - broken > 3.0:
+                break
+        return frames, raw, fault
 
     def camera_of(self, name, pose):
         k = self.infos[name]
@@ -289,10 +305,10 @@ class InspectorNode(Node):
         try:
             self.drop_job()
             shots = max(3, self.shots) if {'blade', 'feeder'} & set(request.tasks) else self.shots         # 看叶片要三张里有两张看到才算
-            frames, response.raw_bytes = self.take(need_thermal, request.pitch, shots, main=main)
+            frames, response.raw_bytes, fault = self.take(need_thermal, request.pitch, shots, main=main)
             response.images = len(frames) * (2 if need_thermal else 1)
             if not frames:
-                response.message = '没有拍到图：相机没有图像，或者一直没有停稳' + ('、云台没有转到' if self.gimbal else '')
+                response.message = f'没有能用的图：{fault}' if fault else '没有拍到图：相机没有图像，或者一直没有停稳' + ('、云台没有转到' if self.gimbal else '')
                 return response
             findings, response.compute_ms = self.inspector.inspect(frames, list(request.items), list(request.tasks), list(request.state))
             for f in findings:
@@ -366,6 +382,8 @@ class InspectorNode(Node):
         for f in findings:
             response.results.append(self.to_message(f, request.area, stamp, False))
         response.images, response.raw_bytes, response.compute_ms, response.message = job.images, job.raw, 1000.0 * spent, job.error
+        if job.fault and not job.images:
+            response.message = f'没有能用的图：{job.fault}'
         self.last_request = time.monotonic()
         self.busy = False
         self.get_logger().info(f'uav{self.id} scan {request.area}: {len(response.seen)} seen, {len(findings)} results, {job.images} images, {1000.0 * spent:.0f} ms')

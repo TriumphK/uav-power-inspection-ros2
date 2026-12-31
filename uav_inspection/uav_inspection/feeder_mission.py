@@ -2,7 +2,7 @@ import math
 
 from uav_fleet.fleet_client import waypoint
 from uav_inspection import repair
-from uav_inspection.mission import FLYING, NAN, Mission
+from uav_inspection.mission import NAN, Mission
 from uav_inspection.share import share
 from uav_interfaces.msg import InspectionResult
 from uav_perception import feeder
@@ -99,7 +99,7 @@ class FeederMission(Mission):
     # ---------- 抵近 ----------
     def close_up(self):
         jobs = [(r.item, r) for r in self.first.values()] + [(i, None) for i in self.missing()]
-        uavs = [u for u in self.uavs if self.client.mode(u) in FLYING]
+        uavs = self.able()
         done = set()
         if self.close_look and jobs and uavs:
             work = [(*[tuple(self.stands(item, self.spot(r), side)[k][0]) for k in (0, 1)], 34.0, False) for item, r, side in ((i, r, 'right') for i, r in jobs)]
@@ -193,7 +193,7 @@ class FeederMission(Mission):
             r.header.stamp = self.node.get_clock().now().to_msg()
             r.position.x, r.position.y, r.position.z = NAN, NAN, NAN
             self.conclude(r, quiet=True)
-        self.summary = repair.words(site, bad, self.crews)
+        self.summary = repair.words(site, bad, self.crews, self.unseen)
 
 
 def merge_pole(close, far, rules):

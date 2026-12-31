@@ -32,6 +32,7 @@ class Mission:
         self.scanners = {u: node.create_client(Scan, f'/uav{u}/scan') for u in self.uavs}
         self.scanning = {}          # 几号机 -> 正在边飞边看什么
         self.flights = {}           # 几号机 -> 最近一次 fly，中途要叫停时用
+        self.blind = {u: 0 for u in self.uavs}      # 连着几次没有看成：多半是相机坏了
         self.publisher = node.create_publisher(InspectionResult, '/inspection/results', QoSProfile(depth=100))
         self.lock = threading.Lock()
         self.results = []           # 最后的结论
@@ -124,8 +125,10 @@ class Mission:
                 continue
             self.count(uav, response)
             if response.success:
+                self.blind[uav] = 0
                 return list(response.results)
             why = response.message
+        self.blind[uav] += 1
         self.say(f'uav{uav} 看 {area} {" ".join(items)} 没有成功：{why}')
         return [self.unknown(uav, area, item, task, why, close) for task in tasks for item in (items if task != 'person' else [''])]
 
@@ -145,8 +148,10 @@ class Mission:
             return None
         response = self.ask_scanner(uav, Scan.Request(on=False, area=request.area, items=request.items, task=request.task, pitch=request.pitch, state=request.state))
         if response is None or not response.success:
+            self.blind[uav] += 1
             self.say(f'uav{uav} 看 {request.area} 没有成功：{response.message if response else "没有收到答复"}')
             return None
+        self.blind[uav] = 0
         self.count(uav, response, scan=True)
         return response
 
@@ -200,6 +205,11 @@ class Mission:
             seen = flight.reached
             act(seen - 1)
         return flight
+
+    def able(self):
+        """能派去抵近看的：在天上，刚才也看成了的。都没有看成，就还是都算上"""
+        up = [u for u in self.uavs if self.client.mode(u) in FLYING]
+        return [u for u in up if not self.blind.get(u)] or up
 
     def go_home(self, timeout=300.0):
         """全部返航，等都落好"""

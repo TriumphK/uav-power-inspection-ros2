@@ -1,7 +1,7 @@
 import math
 
 from uav_fleet.fleet_client import waypoint
-from uav_inspection.mission import FLYING, NAN, Mission
+from uav_inspection.mission import NAN, Mission
 from uav_interfaces.msg import InspectionResult
 from uav_perception.solar import lost_power
 from uav_perception.thermal import NORMAL, UNKNOWN
@@ -90,7 +90,7 @@ class SolarMission(Mission):
         """分给每一架：按第几排、从西往东排好，切成差不多长的几段，每段给最近的那一架"""
         modules = self.site.modules
         jobs = sorted(jobs, key=lambda r: (modules[r.item].center[1], modules[r.item].center[0]))
-        uavs = [u for u in self.uavs if self.client.mode(u) in FLYING]
+        uavs = self.able()
         n = min(len(uavs), len(jobs))
         parts = [jobs[len(jobs) * i // n:len(jobs) * (i + 1) // n] for i in range(n)] if n else []
         out = {}

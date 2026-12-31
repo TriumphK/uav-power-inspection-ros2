@@ -68,6 +68,9 @@ class YardMission(Mission):
         self.say(f'uav{uav} 到{self.titles[bay]}')
         reads = {}                      # 表的读数，油位要和油温一起看，最后再判断
         for stop in stops:
+            if self.blind[uav] > 1:         # 连着几次没有看成，多半是相机坏了，不用再过去
+                self.give_up(uav, bay, stop)
+                continue
             if stop.zoom:
                 for r in self.read(uav, bay, stop):
                     if r.task == 'meter':
@@ -90,6 +93,14 @@ class YardMission(Mission):
             self.conclude(r)
         bad = [r for r in self.results if r.area == bay and r.level not in (NORMAL, UNKNOWN)]
         self.say(f'{self.titles[bay]}看完，{len(bad)} 处有问题')
+
+    def give_up(self, uav, bay, stop):
+        for item in stop.items:
+            for task in stop.tasks:
+                r = self.unknown(uav, bay, item, task, '相机看不了，没有过去看')
+                if task == 'lamp':
+                    r.task, r.item = 'switch', self.site.meters[item].device
+                self.conclude(r, quiet=True)
 
     def go(self, uav, stop, aim=(0.0, 0.0)):
         return self.fly(uav, [waypoint(*stop.position, stop.yaw + aim[0])], 120.0, speed=self.speed)
@@ -171,7 +182,7 @@ class YardMission(Mission):
             off = [float(v) for v in r.detail]
             if r.level != UNKNOWN:
                 self.trim[uav] = (aim[0] + off[0], aim[1] + off[1])
-            if all(k.level != UNKNOWN for k in best.values()):
+            if self.blind[uav] or all(k.level != UNKNOWN for k in best.values()):     # 没有拍到图的，转来转去也没有用
                 break
             if len(off) == 2 and max(abs(v) for v in off) > 0.008:
                 aim = (aim[0] + off[0], aim[1] + off[1])
