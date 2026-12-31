@@ -1,4 +1,10 @@
-[{"name": "单元测试", "run": "test", "env": ""},
- {"name": "光伏 3 架", "run": "scan", "env": "KIND=solar UAVS=3 IMGS=2"},
- {"name": "光伏 5 架，风 5 m/s", "run": "scan", "env": "KIND=solar UAVS=5 IMGS=0 SIMARGS='wind:=5.0 wind_yaw:=0.8'"},
- {"name": "光伏 3 架，PX4", "run": "scan", "env": "PX4=1 KIND=solar UAVS=3 IMGS=0 SIMARGS='flight:=px4'"}]
+[{"name": "储能站考试 1，第 1 遍", "run": "exam", "env": "KIND=storage FROM=1 TO=1 STORY=1"},
+ {"name": "储能站考试 1，第 2 遍", "run": "exam", "env": "KIND=storage FROM=1 TO=1 STORY=1"},
+ {"name": "储能站考试 1，第 3 遍", "run": "exam", "env": "KIND=storage FROM=1 TO=1 STORY=1"},
+ {"name": "储能站考试 1，第 4 遍", "run": "exam", "env": "KIND=storage FROM=1 TO=1 STORY=1"},
+ {"name": "储能站考试 1，第 5 遍", "run": "exam", "env": "KIND=storage FROM=1 TO=1 STORY=1"},
+ {"name": "储能站考试 1，第 6 遍", "run": "exam", "env": "KIND=storage FROM=1 TO=1 STORY=1"},
+ {"name": "变电站考试 7，第 1 遍", "run": "exam", "env": "KIND=yard FROM=7 TO=7 STORY=1"},
+ {"name": "变电站考试 7，第 2 遍", "run": "exam", "env": "KIND=yard FROM=7 TO=7 STORY=1"},
+ {"name": "变电站考试 7，第 3 遍", "run": "exam", "env": "KIND=yard FROM=7 TO=7 STORY=1"},
+ {"name": "变电站考试 7，第 4 遍", "run": "exam", "env": "KIND=yard FROM=7 TO=7 STORY=1"}]

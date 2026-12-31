@@ -238,6 +238,8 @@ def score_yard(report, truth, site):
             else:
                 low, high = site.scales[site.meters[key[0]].kind]['range']
                 dial.append(100.0 * abs(r['value'] - value) / (high - low))
+                if dial[-1] > 3.0:
+                    notes.append(f'读得不准 {title}：报告“{r["text"]}”，实际 {words}')
         if level != NORMAL and r['level'] != NORMAL:
             found += 1
         missed += level != NORMAL and r['level'] == NORMAL

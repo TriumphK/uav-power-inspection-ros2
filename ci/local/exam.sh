@@ -5,4 +5,5 @@ for k in $(seq $2 $3); do
   F=/tmp/rand_${K}_$k.yaml; W=$($PY $H/rand_$K.py $k $F); A=$(grep '^ambient' $F | cut -d' ' -f2); X="ambient:=$A"; [ $K = storage ] && X="$X wind_toward:=$W"
   echo "== 随机 $k：$X$([ $K = storage ] && grep '^  unit:' $F)" >> $O; $PY $H/make_scene.py $S $F > /dev/null
   XARGS="$X" VC_BIAS=0.2,1.5,0.5 VC_SEED=$((k+20)) LIMIT=130 bash $H/run.sh 3 $K >> $O 2>&1
+  [ -n "$STORY" ] && sed -n '/## 过程/,$p' /tmp/rep_${K}3/report.md >> $O       # STORY=1：过程也写上
 done; $PY $H/make_scene.py $S > /dev/null; echo done >> $O
