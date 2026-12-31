@@ -11,6 +11,9 @@ install(PROGRAMS
   scripts/room_inspection.py
   scripts/solar_inspection.py
   scripts/turbine_inspection.py
+  scripts/feeder_inspection.py
+  scripts/yard_inspection.py
+  scripts/storage_inspection.py
   scripts/score_report.py
   DESTINATION lib/${PROJECT_NAME})
 

@@ -31,6 +31,7 @@ class Mission:
         self.inspectors = {u: node.create_client(Inspect, f'/uav{u}/inspect') for u in self.uavs}
         self.scanners = {u: node.create_client(Scan, f'/uav{u}/scan') for u in self.uavs}
         self.scanning = {}          # 几号机 -> 正在边飞边看什么
+        self.flights = {}           # 几号机 -> 最近一次 fly，中途要叫停时用
         self.publisher = node.create_publisher(InspectionResult, '/inspection/results', QoSProfile(depth=100))
         self.lock = threading.Lock()
         self.results = []           # 最后的结论
@@ -175,12 +176,12 @@ class Mission:
     # ---------- 飞 ----------
     def fly(self, uav, points, timeout=180.0, **options):
         """让一架自己飞一段，等它飞完。返回成不成"""
-        flight = self.client.fly_path(uav, points, **options)
+        flight = self.flights[uav] = self.client.fly_path(uav, points, **options)
         self.client.wait(lambda: flight.done, timeout, 1800.0)
         if not flight.done:
             flight.cancel()
         if not (flight.done and flight.success):
-            self.say(f'uav{uav} 没有飞到：{flight.message or "超时"}')
+            self.say(f'uav{uav} 先停下' if flight.message == '取消了' else f'uav{uav} 没有飞到：{flight.message or "超时"}')
         return flight.done and flight.success
 
     def tour(self, uav, stops, act, speed=0.0, hold=9.0, **options):
