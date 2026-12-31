@@ -44,7 +44,7 @@ class StorageMission(Mission):
         self.smoke = {}                         # 舱 -> 有没有烟
         self.people = []                        # 看到的人 [[x, y, 哪一架, 隔多远看的]]
         self.skipped = {}                       # 在警戒范围里、没有去看的：舱 -> 少看了几个角
-        self.danger = None                      # 险情：{'unit', 'uav', 'why', 'at', 'clear', 'closest', 'looks'}
+        self.danger = None                      # 险情：{'unit', 'uav', 'why', 'like', 'at', 'clear', 'closest', 'looks'}
         self.clear = threading.Event()          # 没有险情，或者人都退出去、地图也换好了
         self.clear.set()
         self.alarm_lock = threading.Lock()
@@ -132,8 +132,12 @@ class StorageMission(Mission):
             again = self.see(uav, unit, stop, FAR)
             self.keep(uav, unit, [r for r in again if r.task == 'person' or r.task == 'smoke' and r.level == CRITICAL])
             why = self.trouble(again)
-            if why is None:
-                self.say(f'uav{uav} 飞近了看，' + ('还是看不准是哪个舱的' if any(r.task == 'smoke' and r.level == CRITICAL for r in again) else '没有烟'))
+            if why is None and any(s.task == 'smoke' and s.level == CRITICAL for s in again):
+                self.say(f'uav{uav} 换个地方看，还是有烟，还是看不准是哪个舱的')
+                return False
+            if why is None:                 # 只有一个地方看着像，多半是把别的东西当成了烟：不报险情，但是要写出来
+                self.say(f'uav{uav} 换个地方看，没有烟')
+                r.level, r.text = UNKNOWN, '看着像是有烟，换个地方看又没有，请人核对'
                 return False
         finally:
             self.chasing = None
@@ -166,13 +170,31 @@ class StorageMission(Mission):
                 self.skipped[unit] = missed
 
     def see(self, uav, unit, stop, tasks=TASKS):
-        """看一眼。只有一张图上像是有烟的、哪扇门没有看清的，马上再看一次"""
+        """看一眼。只有一张图上像是有烟的，马上再看一次；哪扇门没有看清，多半是在画面边上没有拍全，对着它再看一次"""
         state = [self.toward] if self.toward is not None else []
         results = self.look(uav, unit, [unit], tasks, pitch=stop.pitch, state=state)
-        unsure = sorted({r.task for r in results if r.level == UNKNOWN and (r.task == 'door' or r.task == 'smoke' and r.kind)})
-        if unsure:
-            results = [r for r in results if r.task not in unsure] + self.look(uav, unit, [unit], unsure, pitch=stop.pitch, state=state)
+        if any(r.task == 'smoke' and r.level == UNKNOWN and r.kind for r in results):
+            results = [r for r in results if r.task != 'smoke'] + self.look(uav, unit, [unit], ['smoke'], pitch=stop.pitch, state=state)
+        for r in [r for r in results if r.task == 'door' and r.level == UNKNOWN and r.detail]:
+            self.look_at_doors(uav, unit, stop, r)
         return results
+
+    def look_at_doors(self, uav, unit, stop, r):
+        """站在原来的地方，转过去对着没有看清的那几扇门再看一次，和刚才看到的合起来"""
+        rules, doors = self.storage_rules['door'], [d for d in self.site.units[unit].doors if d.startswith(r.item + '-')]
+        vague = storage.judge_doors(r.detail, rules)[2]
+        aim = [sum(self.site.doors[doors[k - 1]].center[a] for k in vague) / len(vague) for a in range(3)]
+        yaw, pitch = self.site.aim(stop.position, aim)
+        if not self.fly(uav, [waypoint(*stop.position, yaw)], 60.0, speed=self.speed):
+            return
+        s = next((s for s in self.look(uav, unit, [unit], ['door'], pitch=pitch) if s.item == r.item and len(s.detail) == len(r.detail)), None)
+        if s is not None:
+            r.detail = [b if k in vague and b >= 0.0 else a for k, (a, b) in enumerate(zip(r.detail, s.detail), 1)]
+            r.level, r.text, _ = storage.judge_doors(r.detail, rules)
+            r.value = float(sum(c > rules['open'] for c in r.detail))
+            if s.image:
+                r.image = s.image
+            r.thumbnail = s.thumbnail or r.thumbnail
 
     def keep(self, uav, unit, results):
         """记下来。温度要等全部看完再互相比，别的当场就有结论"""
@@ -213,27 +235,27 @@ class StorageMission(Mission):
 
     # ---------- 险情 ----------
     def trouble(self, results):
-        """这一眼看到的算不算险情。返回 (哪个舱, 为什么)，不算就是 None"""
+        """这一眼看到的算不算险情。返回 (哪个舱, 为什么, 烟像从各个舱冒出来的程度)，不算就是 None"""
         rise = self.storage_rules['alarm']['rise']
         for r in results:
             if r.task == 'smoke' and r.level == CRITICAL and r.kind == 'smoke':
-                return r.item, '在冒烟'
+                return r.item, '在冒烟', dict(zip(self.cabins, r.detail))
         for r in results:
             if r.task == 'temperature' and r.level != UNKNOWN and r.kind == 'skin' and r.value - self.ambient >= rise:
-                return self.site.parts[r.item].unit, f'外面有 {r.value:.0f} 度'
+                return self.site.parts[r.item].unit, f'外面有 {r.value:.0f} 度', {}
         return None
 
     def inside(self, uav):
         """这一架还在警戒范围里吗"""
         return self.site.distance(self.danger['unit'], self.at(uav)) < float(self.site.danger['away'])
 
-    def alarm(self, uav, unit, why):
+    def alarm(self, uav, unit, why, like):
         """报警。别的那架已经报过同一件事的，跟着退就行"""
         with self.alarm_lock:
             if self.danger is not None:
                 return self.step_aside(uav)
             self.clear.clear()
-            self.danger = {'unit': unit, 'uav': uav, 'why': why, 'at': self.client.now(), 'clear': None, 'closest': math.inf, 'looks': []}
+            self.danger = {'unit': unit, 'uav': uav, 'why': why, 'like': like, 'at': self.client.now(), 'clear': None, 'closest': math.inf, 'looks': []}
         away = float(self.site.danger['away'])
         self.say(f'险情！uav{uav} 看到 {self.titles[unit]}{why}。都退到 {away:.0f} m 以外')
         self.fence_off(uav, unit)
@@ -337,13 +359,18 @@ class StorageMission(Mission):
         self.keep(uav, unit, [r for r in results if r.task == 'person'])
 
     def other(self, unit, places):
-        """几个地方看到的合起来，烟更像是从别的舱冒出来的，就返回那个舱"""
-        total = {}
+        """报警时那一眼、盯着看的几个地方合起来，烟更像是从别的舱冒出来的，就返回那个舱。哪个舱外面特别热是看得准的，热的就是它，不用改"""
+        rise = self.storage_rules['alarm']['rise']
+        if self.danger['why'] != '在冒烟' or any(k.hot - self.ambient >= rise for k in self.danger['looks']):
+            return None
+        views = [self.danger['like']]
         for likes in places:
-            for k in self.cabins:
-                total[k] = total.get(k, 0.0) + sum(v.get(k, 0.0) for v in likes) / len(likes)
+            seen = [v for v in likes if v]                          # 这个地方看不到烟的几次不算
+            views.append({k: sum(v[k] for v in seen) / len(seen) for k in self.cabins} if seen else {})
+        views = [v for v in views if v]
+        total = {k: sum(v.get(k, 0.0) for v in views) for k in self.cabins}
         best = max(total, key=total.get)
-        return best if total[best] > 0.3 * len(places) and total[best] > 1.02 * total.get(unit, 0.0) else None
+        return best if best != unit and total[best] > 0.3 * len(views) and total[best] > 1.02 * total[unit] else None
 
     # ---------- 收尾 ----------
     def wrap_up(self):

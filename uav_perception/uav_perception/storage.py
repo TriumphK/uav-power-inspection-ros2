@@ -281,6 +281,16 @@ def door_patch(image, camera, center, yaw, width, height):
     return cv2.resize(flat, DOOR, interpolation=cv2.INTER_AREA)
 
 
+def judge_doors(chances, rules):
+    """一面上的几扇门。chances 从西往东是每扇开着的把握，没有看到的是负数。返回 (等级, 一句话, 哪几扇没看清)"""
+    opened = [k for k, c in enumerate(chances, 1) if c > rules['open']]
+    unsure = [k for k, c in enumerate(chances, 1) if k not in opened and not 0.0 <= c < rules['shut']]
+    number = lambda which: '、'.join(str(k) for k in which)
+    if opened:
+        return NOTICE, f'从西往东第 {number(opened)} 扇没有关好', unsure
+    return (UNKNOWN, f'第 {number(unsure)} 扇没有看清', unsure) if unsure else (NORMAL, f'{len(chances)} 扇门都关着', unsure)
+
+
 class DoorNet:
     def __init__(self, path):
         self.net = cv2.dnn.readNetFromONNX(path)

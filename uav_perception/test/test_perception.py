@@ -833,6 +833,14 @@ def test_bushing_is_not_a_person():
     assert not inspector.bushing(camera, box(skid.x - 4.5, skid.y + 0.5, 0.0, 1.7)) and not inspector.bushing(camera, box(skid.x + 0.3, skid.y + 3.5, 0.0, 1.7))
 
 
+def test_doors_verdict():
+    """一面上的几扇门：有开着的就写开着的，没有拍到的、说不清的写没看清"""
+    rules = rules_of('storage')['door']
+    assert storage.judge_doors([0.0, 0.02, 0.1, 0.0], rules) == (thermal.NORMAL, '4 扇门都关着', [])
+    assert storage.judge_doors([0.0, 0.95, -1.0, 0.0], rules) == (thermal.NOTICE, '从西往东第 2 扇没有关好', [3])
+    assert storage.judge_doors([-1.0, 0.0, 0.5, 0.0], rules) == (thermal.UNKNOWN, '第 1、3 扇没有看清', [1, 3])
+
+
 def test_trend():
     t = np.arange(0.0, 60.0, 6.0)
     assert storage.trend(t, 60.0 + 3.0 * t / 60.0) == pytest.approx(3.0)

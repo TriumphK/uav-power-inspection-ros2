@@ -42,6 +42,14 @@ def test_world(name, tmp_path):
     assert {'strings', 'cabinets', 'faults', 'blades', 'damage', 'joints', 'heat'} & set(truth)
 
 
+def test_quiet_storage(tmp_path):
+    """储能站没有险情的场景：没有烟，也没有特别热的舱，别的问题还在"""
+    path, _ = make_world(site('storage_station'), os.path.join(HERE, '..', 'config', 'storage_station_quiet_scene.yaml'), str(tmp_path), os.path.join(HERE, '..', 'meshes'))
+    truth = yaml.safe_load((tmp_path / 'truth.yaml').read_text(encoding='utf-8'))
+    assert 'smoke' not in [m.get('name') for m in ElementTree.parse(path).getroot().find('world').findall('model')]
+    assert not truth['smoke'] and max(truth['heat'].values()) < 60.0 and truth['open'] and len(truth['people']) == 3
+
+
 def test_meshes():
     """法向朝外，面没有退化"""
     data = site('line_220kv').data

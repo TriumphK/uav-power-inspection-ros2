@@ -376,15 +376,12 @@ class Inspector:
         out = []
         for side in dict.fromkeys(self.site.doors[n].side for n in looks):
             mine = [n for n in looks if self.site.doors[n].side == side]
-            chance = {n: float(np.mean(looks[n])) if looks[n] else float('nan') for n in mine}
-            number = lambda names: '、'.join(n.rsplit('-', 1)[1] for n in names)
-            opened = [n for n in mine if chance[n] > rules['open']]
-            unsure = [n for n in mine if n not in opened and not chance[n] < rules['shut']]
-            level = NOTICE if opened else UNKNOWN if unsure else NORMAL
-            text = f'从西往东第 {number(opened)} 扇没有关好' if opened else f'第 {number(unsure)} 扇没有看清' if unsure else f'{len(mine)} 扇门都关着'
+            chance = [float(np.mean(looks[n])) if looks[n] else -1.0 for n in mine]
+            level, text, _ = storage.judge_doors(chance, rules)
+            opened = [n for n, c in zip(mine, chance) if c > rules['open']]
             show = [pictures[n] for n in mine if n in pictures]
-            out.append(Finding(f'{unit}-{side}', 'door', level, float(len(opened)), unit='扇', text=text, confidence=min([abs(chance[n] - 0.5) * 2.0 for n in mine if chance[n] == chance[n]], default=0.0),
-                               position=tuple(self.site.doors[(opened or mine)[0]].center), picture=np.hstack(show) if show else None, detail=tuple(chance[n] if chance[n] == chance[n] else -1.0 for n in mine)))
+            out.append(Finding(f'{unit}-{side}', 'door', level, float(len(opened)), unit='扇', text=text, confidence=min([abs(c - 0.5) * 2.0 for c in chance if c >= 0.0], default=0.0),
+                               position=tuple(self.site.doors[(opened or mine)[0]].center), picture=np.hstack(show) if show else None, detail=tuple(chance)))
         return out
 
     def smoke(self, frames, unit, state=()):
