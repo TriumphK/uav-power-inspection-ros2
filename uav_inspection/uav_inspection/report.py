@@ -46,9 +46,11 @@ def write_report(mission, folder, titles):
             r['image'] = os.path.relpath(target, folder)
         else:
             r['image'] = ''
-    took = (mission.finish or mission.client.now()) - (mission.start or 0.0)
-    data = {'site': mission.site.name, 'uavs': mission.uavs, 'seconds': round(took, 1), 'summary': mission.summary, 'unseen': mission.unseen, 'results': rows,
-            'stats': {str(k): v for k, v in mission.stats.items()}, 'log': [[round(t - (mission.start or 0.0), 1), text] for t, text in mission.log]}
+    now = mission.client.now()
+    start = now if mission.start is None else mission.start         # 没有起飞就中断了的，用时算 0
+    took = (mission.finish or now) - start
+    data = {'site': mission.site.name, 'uavs': mission.uavs, 'seconds': round(took, 1), 'stopped': mission.stopped, 'summary': mission.summary, 'unseen': mission.unseen, 'results': rows,
+            'stats': {str(k): v for k, v in mission.stats.items()}, 'log': [[round(max(0.0, t - start), 1), text] for t, text in mission.log]}
     with open(os.path.join(folder, 'report.json'), 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
 
@@ -63,6 +65,11 @@ def write_report(mission, folder, titles):
     text = [f'# {mission.site.name} 巡检报告', '',
             f'{time.strftime("%Y-%m-%d %H:%M")}，{len(mission.uavs)} 架，用时 {took / 60.0:.1f} 分钟。'
             f'一共 {len(rows)} 项，{len(bad)} 项有问题，{len(unsure)} 项没看成。', '']
+    if mission.stopped:
+        text += [f'**任务中断，没有看完**：{mission.stopped}。下面只有中断以前看过的，没有写到的不能算没事。', '']
+    lost = [f'uav{u}' for u, n in mission.blind.items() if n > 1]
+    if lost:
+        text += [f'**{"、".join(lost)} 到最后一直没有看成**：相机坏了、镜头脏了、起雾，或者位置不对，要先查清楚。没看成的单独列在下面，不能算没事。', '']
     text += [line for words in mission.summary for line in (words, '')]
     text += ['## 有问题的', ''] + (head + [show(r) for r in sorted(bad, key=lambda r: -r['level'])] if bad else ['没有。']) + ['']
     if unsure:
@@ -78,7 +85,7 @@ def write_report(mission, folder, titles):
             mean = s['compute_ms'] / max(1, s['images'] if flying else s['requests'])
             text.append(f'| uav{u} | {s["requests"]} | {s["images"]} 张 | {size(s["raw_bytes"])} | {size(s["sent_bytes"])} | {mean:.0f} ms |')
     text += ['', '回传的是文字结论和有问题的小图，不含图片原图。', '', '## 过程', '']
-    text += [f'- {t - (mission.start or 0.0):.0f} s：{words}' for t, words in mission.log]
+    text += [f'- {max(0.0, t - start):.0f} s：{words}' for t, words in mission.log]
     path = os.path.join(folder, 'report.md')
     with open(path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(text) + '\n')

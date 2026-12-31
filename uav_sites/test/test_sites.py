@@ -287,18 +287,57 @@ def test_storage_danger(unit, toward):
     s = site('storage_station.yaml')
     away, center = float(s.danger['away']), s.middle(unit)
     for stop in [k for u in s.near(unit, away) for k in s.stops(u)]:
-        p, q = stop.position, s.way_out(unit, stop.position, toward, away + 2.0, s.map())
+        p, q = stop.position, s.way_out([unit], stop.position, toward, away + 2.0, s.map())
         assert s.distance(unit, q) >= away + 1.9 or q == p
         least = min(s.distance(unit, [p[k] + (q[k] - p[k]) * t / 40.0 for k in range(3)]) for t in range(41))
         assert least > min(s.distance(unit, p), away) - 1.0
         assert min(s.map().margin([p[k] + (q[k] - p[k]) * t / 20.0 for k in range(3)]) for t in range(21)) > 0.4         # 路上没有东西挡着
-    world = s.with_danger(unit, s.map())
-    stop = s.watch_point(unit, toward, world)
+    world = s.with_danger([unit], s.map())
+    stop = s.watch_point([unit], toward, world)
     assert world.margin(stop.position) > 0.5 and s.visible(unit, stop.position) > 0.7
     if toward is not None:
         assert (stop.position[0] - center[0]) * math.cos(toward) + (stop.position[1] - center[1]) * math.sin(toward) < 0.0
     assert world.weave and world.margin([center[0], center[1], 39.0]) < 0.0
     assert all(world.margin([p.position[0], p.position[1], 1.0]) > 0.3 for p in s.pads)
+
+
+@pytest.mark.parametrize('units', [['A3'], ['B6'], ['A1', 'A2'], ['A4', 'A5', 'A6'], ['A3', 'B3']])
+def test_storage_watch_inside_fence(units):
+    """什么风向都找得到盯着看的地方：在围栏里面，离每个舱都够远。只考虑上风侧、不管围栏的话，有的风向会派到围栏外面去，飞机停在边上过不去"""
+    s = site('storage_station.yaml')
+    world, second = s.with_danger(units, s.map()), 0
+    for k in range(12):
+        toward = math.radians(30.0 * k)
+        first = s.watch_point(units, toward, world)
+        again = s.watch_point(units, toward, world, first.position)
+        second += again is not None
+        for stop in [first] + ([again] if again else []):
+            assert s.within(stop.position) and min(s.distance(u, stop.position) for u in units) > 27.9 and world.margin(stop.position) > 0.5
+        other = s.watch_point(units, toward, world, skip=[first.position])
+        assert other is None or math.dist(other.position, first.position) > 7.9
+    assert second >= 9
+    x0, y0 = [float(v) for v in s.data['fence']][:2]
+    assert not s.within([x0 - 1.0, 8.0, 11.0]) and not s.within([26.0, y0 + 1.0, 11.0]) and s.within([26.0, y0 + 2.0, 11.0])
+
+
+def test_storage_no_dead_corner():
+    """哪个舱出了事，警戒范围都不能顶到围栏上：顶上了就围出一个死角，在里面的飞不出来"""
+    s = site('storage_station.yaml')
+    f, need = [float(v) for v in s.data['fence']], float(s.danger['away']) + 3.0
+    for u in s.units.values():
+        assert min(u.x - f[0], u.y - f[1], f[3] - u.x, f[4] - u.y) >= need
+
+
+def test_storage_leave_two():
+    """分不清是哪个舱、围了两个：退到离两个都够远的地方，不能退出这一个又进了那一个"""
+    s = site('storage_station.yaml')
+    away, units = float(s.danger['away']), ['A3', 'A4']
+    for x in range(4, 60, 7):
+        for y in (-10.0, 3.0, 14.0, 25.0):
+            p = [float(x), y, 8.0]
+            q = s.way_out(units, p, 0.0, away + 2.0, s.map())
+            assert min(s.distance(u, q) for u in units) >= away + 1.9 and s.within(q, 1.0)
+            assert q == p or min(s.distance(u, p) for u in units) < away + 2.0
 
 
 def test_storage_scout():

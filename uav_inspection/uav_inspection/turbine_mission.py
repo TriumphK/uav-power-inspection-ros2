@@ -7,7 +7,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
 from uav_fleet.fleet_client import waypoint
-from uav_inspection.mission import FLYING, NAN, Mission
+from uav_inspection.mission import NAN, Mission
 from uav_interfaces.msg import InspectionResult
 from uav_perception import blade
 from uav_perception.thermal import NORMAL, UNKNOWN
@@ -85,7 +85,7 @@ class TurbineMission(Mission):
             self.share_spots(self.left_over() if spare else self.spots, self.uavs[:n] if spare else self.uavs)
             client.wait(lambda: self.jobs.unfinished_tasks == 0, 900.0, 3600.0)
         self.wrap_up()
-        self.say('看完了，返航')
+        self.say('巡检结束，返航')
         self.go_home()
         self.finish = client.now()
 
@@ -188,7 +188,7 @@ class TurbineMission(Mission):
         groups = {}
         for s in spots:
             groups.setdefault(s.found[0]['blade'], []).append(s)
-        uavs = [u for u in uavs if self.client.mode(u) in FLYING]
+        uavs = [u for u in uavs if u in self.able()]
         if not uavs or not groups:
             return
         todo = {u: [] for u in uavs}

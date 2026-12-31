@@ -10,9 +10,10 @@ from rclpy.qos import QoSProfile
 from uav_fleet.fleet_client import FleetClient, waypoint
 from uav_interfaces.msg import InspectionResult, UavState
 from uav_interfaces.srv import Inspect, Scan
-from uav_perception.thermal import LEVEL_TITLES, NORMAL, UNKNOWN
+from uav_perception.thermal import CRITICAL, LEVEL_TITLES, NORMAL, NOTICE, SERIOUS, UNKNOWN
 
 NAN = float('nan')
+RANK = {NORMAL: 0, UNKNOWN: 1, NOTICE: 2, SERIOUS: 3, CRITICAL: 4}      # 哪个更严重。没看清的比正常的要紧
 FLYING = (UavState.HOLD, UavState.FLY, UavState.FORMATION, UavState.TASK, UavState.REJOIN)      # 在天上、可以派任务的
 
 
@@ -32,11 +33,13 @@ class Mission:
         self.scanners = {u: node.create_client(Scan, f'/uav{u}/scan') for u in self.uavs}
         self.scanning = {}          # 几号机 -> 正在边飞边看什么
         self.flights = {}           # 几号机 -> 最近一次 fly，中途要叫停时用
+        self.blind = {u: 0 for u in self.uavs}      # 连着几次没有看成：没有拍到能用的图，或者什么都没有看清
         self.publisher = node.create_publisher(InspectionResult, '/inspection/results', QoSProfile(depth=100))
         self.lock = threading.Lock()
         self.results = []           # 最后的结论
         self.log = []               # (仿真时间, 说了什么)
         self.summary = []           # 写在报告最前面的几句话
+        self.stopped = ''           # 中途停下来的，为什么
         self.titles = {}            # 编号 -> 中文名
         self.unseen = []            # 没看清的编号，太多了不一条一条写，只放在 report.json 里
         self.stats = {u: {'requests': 0, 'images': 0, 'raw_bytes': 0, 'sent_bytes': 0, 'compute_ms': 0.0, 'scan_images': 0, 'scan_ms': 0.0} for u in self.uavs}
@@ -124,10 +127,16 @@ class Mission:
                 continue
             self.count(uav, response)
             if response.success:
+                self.blind[uav] = self.blind[uav] + 1 if self.vague(response.results) else 0
                 return list(response.results)
             why = response.message
+        self.blind[uav] += 1
         self.say(f'uav{uav} 看 {area} {" ".join(items)} 没有成功：{why}')
         return [self.unknown(uav, area, item, task, why, close) for task in tasks for item in (items if task != 'person' else [''])]
+
+    def vague(self, results):
+        """图拍到了，但是什么都没有看清：起雾、镜头脏了、飞机不在它以为的地方。和没有拍到一样算，哪种任务要就自己写"""
+        return False
 
     def scan_on(self, uav, area, task, items, pitch=0.0, state=()):
         """让一架开始边飞边看，返回成不成"""
@@ -145,8 +154,10 @@ class Mission:
             return None
         response = self.ask_scanner(uav, Scan.Request(on=False, area=request.area, items=request.items, task=request.task, pitch=request.pitch, state=request.state))
         if response is None or not response.success:
+            self.blind[uav] += 1
             self.say(f'uav{uav} 看 {request.area} 没有成功：{response.message if response else "没有收到答复"}')
             return None
+        self.blind[uav] = 0
         self.count(uav, response, scan=True)
         return response
 
@@ -174,13 +185,13 @@ class Mission:
             self.say(f'{LEVEL_TITLES[result.level]}：{result.area} {result.item} {result.text}')
 
     # ---------- 飞 ----------
-    def fly(self, uav, points, timeout=180.0, **options):
-        """让一架自己飞一段，等它飞完。返回成不成"""
+    def fly(self, uav, points, timeout=180.0, quiet=False, **options):
+        """让一架自己飞一段，等它飞完。返回成不成。quiet：没有飞到也不说，由叫的地方去说"""
         flight = self.flights[uav] = self.client.fly_path(uav, points, **options)
         self.client.wait(lambda: flight.done, timeout, 1800.0)
         if not flight.done:
             flight.cancel()
-        if not (flight.done and flight.success):
+        if not (flight.done and flight.success) and not quiet:
             self.say(f'uav{uav} 先停下' if flight.message == '取消了' else f'uav{uav} 没有飞到：{flight.message or "超时"}')
         return flight.done and flight.success
 
@@ -188,6 +199,7 @@ class Mission:
         """
             一个一个地方停下来看。stops 是 [(位置, 朝向)]，停在第 i 个的时候叫 act(i)
             ---每个地方停 hold 秒，够拍两张、算完；act 没有做完飞机就走了的话，那一次拍不到图
+            ---连着几个地方都没有看成，多半是相机坏了，后面的不再去
         """
         flight = self.client.fly_path(uav, [waypoint(*p, yaw, hold) for p, yaw in stops], speed=speed, **options)
         seen = 0
@@ -199,7 +211,16 @@ class Mission:
                 break
             seen = flight.reached
             act(seen - 1)
+            if self.blind[uav] > 3 and not flight.done:
+                self.say(f'uav{uav} 连着 {self.blind[uav]} 次都没有看成，后面的不去了')
+                flight.cancel()
+                break
         return flight
+
+    def able(self):
+        """能派去抵近看的：在天上，刚才也看成了的。都没有看成，就还是都算上"""
+        up = [u for u in self.uavs if self.client.mode(u) in FLYING]
+        return [u for u in up if not self.blind.get(u)] or up
 
     def go_home(self, timeout=300.0):
         """全部返航，等都落好"""

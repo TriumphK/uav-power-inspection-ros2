@@ -1,14 +1,15 @@
 import math
 
 from uav_fleet.fleet_client import waypoint
-from uav_inspection.mission import Mission
+from uav_inspection.mission import RANK, Mission
 from uav_inspection.share import share
 from uav_perception import yard
 from uav_perception.thermal import CRITICAL, NORMAL, UNKNOWN, judge_clamp
 
 # 找不到表盘时，在四周找一圈：往左、往下转多少度，往旁边挪多少 m（可能正好被导线挡住了）。长焦一眼能看到左右 6.9 度、上下 5.2 度
 AROUND = [(0.0, 0.0, 0.0), (4.6, 0.0, 0.0), (-4.6, 0.0, 0.0), (0.0, 0.0, 0.7), (0.0, 0.0, -0.7), (0.0, 3.4, 0.0), (0.0, -3.4, 0.0),
-          (4.6, 3.4, 0.0), (-4.6, 3.4, 0.0), (4.6, -3.4, 0.0), (-4.6, -3.4, 0.0)]
+          (4.6, 3.4, 0.0), (-4.6, 3.4, 0.0), (4.6, -3.4, 0.0), (-4.6, -3.4, 0.0), (9.2, 0.0, 0.0), (-9.2, 0.0, 0.0)]
+APART = {'temperature': 5.0, 'switch': 6.0}      # 两次看出来差这么多度以上，就是有一次没有看对
 
 
 class YardMission(Mission):
@@ -42,7 +43,7 @@ class YardMission(Mission):
         for u, mine in self.plan.items():
             self.say(f'uav{u} 去 {"、".join(self.titles[b] for b, _ in mine) or "（没有间隔）"}')
         self.together([(self.one, u, mine) for u, mine in self.plan.items() if mine])
-        self.say('都看完了，返航')
+        self.say('巡检结束，返航')
         self.go_home()
         self.finish = client.now()
 
@@ -68,6 +69,9 @@ class YardMission(Mission):
         self.say(f'uav{uav} 到{self.titles[bay]}')
         reads = {}                      # 表的读数，油位要和油温一起看，最后再判断
         for stop in stops:
+            if self.blind[uav] > 1:         # 连着几次没有看成，多半是相机坏了，不用再过去
+                self.give_up(uav, bay, stop)
+                continue
             if stop.zoom:
                 for r in self.read(uav, bay, stop):
                     if r.task == 'meter':
@@ -76,8 +80,9 @@ class YardMission(Mission):
                         self.conclude(self.judge_breaker(r))
                 continue
             results = self.judge(self.see(uav, bay, stop))
-            off = next((list(r.detail) for r in results if r.task == 'temperature' and len(r.detail) == 2), None)
-            if off:                     # 看设备的时候顺便知道了画面偏多少，下面看表先扣掉
+            # 看设备的时候顺便知道了画面偏多少，下面看表先扣掉。变压器顶上的套管太短，对得不准，不用它的
+            off = next((list(r.detail) for r in results if r.task == 'temperature' and len(r.detail) == 2 and self.site.joints[r.item].kind != 'bushing'), None)
+            if off:
                 self.trim[uav] = tuple(off)
             if any(r.level != NORMAL for r in results):
                 results = self.again(uav, bay, stop, results)
@@ -90,6 +95,14 @@ class YardMission(Mission):
             self.conclude(r)
         bad = [r for r in self.results if r.area == bay and r.level not in (NORMAL, UNKNOWN)]
         self.say(f'{self.titles[bay]}看完，{len(bad)} 处有问题')
+
+    def give_up(self, uav, bay, stop):
+        for item in stop.items:
+            for task in stop.tasks:
+                r = self.unknown(uav, bay, item, task, '相机看不了，没有过去看')
+                if task == 'lamp':
+                    r.task, r.item = 'switch', self.site.meters[item].device
+                self.conclude(r, quiet=True)
 
     def go(self, uav, stop, aim=(0.0, 0.0)):
         return self.fly(uav, [waypoint(*stop.position, stop.yaw + aim[0])], 120.0, speed=self.speed)
@@ -117,27 +130,56 @@ class YardMission(Mission):
         """
             站到另一边再看一次。两次都看清了的，听第二次的，说法不一样时写明白
             ---刀闸两次都没看清的，再换个地方看第三次
+            ---第二次看着没有第一次严重、数又差得多的，也看第三次：多半是有一边被挡住了，不能就当成正常。
+               刀闸的角度从哪边看都该一样，差得多就是有一次看错了，不管哪一次严重都看第三次
         """
         self.say(f'uav{uav} 换到另一边，再看一次 {"、".join(dict.fromkeys(r.item for r in first if r.level != NORMAL))}')
         second = {(r.item, r.task): r for r in self.judge(self.see(uav, bay, self.site.elsewhere(stop)))}
-        out = []
+        out, clash = [], {}
         for r in first:
             s = second.get((r.item, r.task))
             if s is None or s.level == UNKNOWN:
                 out.append(s if s is not None and self.agree(r, s) else r)
                 continue
-            if r.level not in (UNKNOWN, s.level):
+            odd = r.level != s.level or r.level != NORMAL if r.task == 'switch' else RANK[r.level] > RANK[s.level]
+            if odd and r.level != UNKNOWN and abs(r.value - s.value) > APART.get(r.task, math.inf):
+                clash[len(out)] = r, s
+            elif r.level not in (UNKNOWN, s.level):
                 s.text += f'（第一次看是：{r.text}）'
             s.close = r.level not in (NORMAL, UNKNOWN)
             out.append(s)
         vague = [k for k, r in enumerate(out) if r.task == 'switch' and r.level == UNKNOWN]
-        if vague:
+        if vague or clash:
             third = {(r.item, r.task): r for r in self.judge(self.see(uav, bay, self.site.elsewhere(stop, 0.7)))}
             for k in vague:
                 s = third.get((out[k].item, 'switch'))
                 if s is not None and (s.level != UNKNOWN or any(self.agree(r, s) for r in (out[k], second.get((out[k].item, 'switch'))) if r is not None)):
                     out[k] = s
+            for k, (r, s) in clash.items():
+                out[k] = self.settle(r, s, third.get((r.item, r.task)))
         return out
+
+    @staticmethod
+    def settle(r, s, t):
+        """
+            第一次 r、换到另一边的 s 差得多：听第三次 t 的，它和哪一次一样，哪一次就看对了
+            ---三次里只有一次有问题，也不写正常；三次都不一样的，按最严重的写。都要人去核对
+        """
+        worst, other = (r, s) if RANK[r.level] >= RANK[s.level] else (s, r)
+        if t is None or t.level == UNKNOWN:
+            worst.text += f'（{"换到另一边" if worst is r else "第一次"}看是：{other.text}，要核对）'
+            return worst
+        t.close = True
+        if t.level == NORMAL:
+            t.level, t.text = UNKNOWN, f'三次里有一次是：{worst.text}；最后一次是：{t.text}。要人去核对'
+            return t
+        same, odd = (r, s) if abs(t.value - r.value) <= abs(t.value - s.value) else (s, r)
+        if abs(t.value - same.value) <= APART[r.task]:
+            t.text += f'（{"换到另一边" if odd is s else "第一次"}看是：{odd.text}，' + ('多半是被挡住了）' if r.task == 'temperature' else '和另外两次对不上）')
+            return t
+        worst = max((r, s, t), key=lambda k: RANK[k.level])
+        worst.text += '（三次看的都不一样：' + '；'.join(f'{k.value:.0f} 度' for k in (r, s, t)) + '，要核对）'
+        return worst
 
     def agree(self, r, s):
         """刀闸：从两边看都不大清楚，但是看出来的角度一样，也算看清了，取平均，记在第二次的结果上"""
@@ -150,7 +192,7 @@ class YardMission(Mission):
         return True
 
     # ---------- 看表 ----------
-    def read(self, uav, bay, stop, tries=14):
+    def read(self, uav, bay, stop, tries=16):
         """
             用长焦看一块表。飞机的朝向会差两三度，长焦一眼只有七度宽，表不一定在画面里
             ---看到表盘、但是偏了或者没拍全，照着偏的多少转过去；没有看到就在四周找一圈
@@ -161,7 +203,7 @@ class YardMission(Mission):
         for _ in range(tries):
             if not self.go(uav, stop, aim):
                 break
-            results = self.look(uav, bay, stop.items, stop.tasks, pitch=stop.pitch + aim[1])
+            results = self.look(uav, bay, stop.items, stop.tasks, pitch=stop.pitch + aim[1], state=self.trim[uav])
             for r in results:
                 if r.task == 'lamp':        # 没有收到答复，结论还是记在开关上
                     r.task, r.item = 'switch', self.site.meters[r.item].device
@@ -171,7 +213,7 @@ class YardMission(Mission):
             off = [float(v) for v in r.detail]
             if r.level != UNKNOWN:
                 self.trim[uav] = (aim[0] + off[0], aim[1] + off[1])
-            if all(k.level != UNKNOWN for k in best.values()):
+            if self.blind[uav] or all(k.level != UNKNOWN for k in best.values()):     # 没有拍到图的，转来转去也没有用
                 break
             if len(off) == 2 and max(abs(v) for v in off) > 0.008:
                 aim = (aim[0] + off[0], aim[1] + off[1])

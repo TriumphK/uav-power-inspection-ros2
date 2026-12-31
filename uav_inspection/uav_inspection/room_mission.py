@@ -57,7 +57,7 @@ class RoomMission(Mission):
             t.start()
         for t in threads:
             t.join()
-        self.say('都看完了')
+        self.say('巡检结束')
         self.go_home()
         self.finish = self.client.now()
 
@@ -93,7 +93,7 @@ class RoomMission(Mission):
                 self.conclude(best)
                 people = [(r.position.x, r.position.y) for r in seen if r.level != UNKNOWN and r.value > 0.0 and math.isfinite(r.position.x)]
         tasks = [t for t in room.tasks if t != 'person']
-        heats = {}
+        heats, lost = {}, set()         # lost：标识牌都没有找到的柜子，不知道测温量的是不是它
         for view in self.site.views(room):
             near = min((math.dist(p, view['position'][:2]) for p in people), default=1e9)
             if near < self.person_distance:
@@ -107,6 +107,7 @@ class RoomMission(Mission):
             if any(r.level == UNKNOWN for r in results):        # 没看清的，再看一次
                 again = {(r.item, r.task): r for r in self.look(uav, room.name, view['cabinets'], tasks)}
                 results = [again[(r.item, r.task)] if r.level == UNKNOWN and (r.item, r.task) in again else r for r in results]
+            lost |= {r.item for r in results if r.task == 'cabinet' and r.level == UNKNOWN and r.confidence == 0.0}
             for r in results:
                 if r.task == 'temperature' and r.level != UNKNOWN:
                     heats[r.item] = r
@@ -114,6 +115,8 @@ class RoomMission(Mission):
                     self.conclude(r)
         for item, r in heats.items():
             r.level, _, r.text = judge_surface(r.value, [k.value for i, k in heats.items() if i != item], r.around, self.rules['surface'])
+            if r.level == NORMAL and item in lost:
+                r.level, r.text = UNKNOWN, f'量到 {r.value:.1f} 度，但是没有找到标识牌，不知道量的是不是它'
             self.conclude(r)
         bad = [r for r in self.results if r.area == room.name and r.level != NORMAL]
         self.say(f'{room.title}看完，{len(bad)} 处要注意')

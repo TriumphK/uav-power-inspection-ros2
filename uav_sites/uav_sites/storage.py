@@ -217,6 +217,11 @@ class StorageSite:
                 return True
         return False
 
+    def within(self, p, margin=1.5):
+        """在电子围栏里面，离边上还有 margin m。围栏外面飞不过去，派过去只会停在边上，一直等到超时"""
+        f = [float(v) for v in self.data['fence']]
+        return all(f[k] + margin < p[k] < f[k + 3] - margin for k in (0, 1))
+
     def scout(self, p, unit, world):
         """
             从 p 去远处的舱，路上先停下来往前看有没有烟，不要到了跟前才发现
@@ -232,7 +237,7 @@ class StorageSite:
             for side in (0.0, 5.0, -5.0, 10.0, -10.0):              # 避雷针挡在前面，就往旁边挪一点
                 eye = [u.x - k * far * way[0] - side * way[1], u.y - k * far * way[1] + side * way[0], height]
                 look = self.aim(eye, target)
-                if world.margin(eye) > 0.5 and not self.blocked(eye, look[0]):
+                if self.within(eye) and world.margin(eye) > 0.5 and not self.blocked(eye, look[0]):
                     out.append(Stop(eye, *look, unit, target))
                     break
         return out
@@ -256,60 +261,95 @@ class StorageSite:
         u = self.units[unit]
         return [k for k, v in self.units.items() if math.hypot(v.x - u.x, v.y - u.y) <= reach]
 
-    def way_out(self, unit, p, toward, reach, world=None):
+    def unseen_source(self, unit, eye, yaw, toward, half=math.radians(22.0)):
+        """
+            站在 eye、朝着 yaw 看，烟像是 unit 冒的：它上风侧紧挨着的舱要是不在画面里，也可能是那个舱冒的、飘过来的
+            ---toward 是风往哪边吹 rad，不知道就写 None，那样紧挨着的都算
+        """
+        u, out = self.units[unit], []
+        for k in self.roofs():
+            v = self.units[k]
+            d = [v.x - u.x, v.y - u.y]
+            if k == unit or math.hypot(*d) > 12.0:
+                continue
+            if toward is not None and -(d[0] * math.cos(toward) + d[1] * math.sin(toward)) < 0.25 * math.hypot(*d):
+                continue
+            if abs(math.remainder(math.atan2(v.y - eye[1], v.x - eye[0]) - yaw, 2.0 * math.pi)) > half:
+                out.append(k)
+        return out
+
+    def way_out(self, units, p, toward, reach, world=None):
         """
             在 p 的一架怎么退到 reach 以外：一条直线退出去，不往舱跟前凑，不往下风侧退，路上不能有避雷针、灯杆
+            ---units 是出事的舱，看不准是哪一个的时候有好几个，离每一个都要这么远
             ---toward 是风往哪边吹 rad，不知道就写 None
         """
-        u, r0 = self.units[unit], self.distance(unit, p)
-        if r0 >= reach:
+        c = [(self.units[u].x, self.units[u].y) for u in units]
+        r0 = [math.hypot(p[0] - x, p[1] - y) for x, y in c]
+        if min(r0) >= reach:
             return [float(v) for v in p]
         best = None
-        for k in range(72):
-            a = 2.0 * math.pi * k / 72
-            q = [u.x + reach * math.cos(a), u.y + reach * math.sin(a)]
-            d = [q[0] - p[0], q[1] - p[1]]
-            long = math.hypot(*d)
-            t = max(0.0, min(1.0, ((u.x - p[0]) * d[0] + (u.y - p[1]) * d[1]) / long ** 2))
-            nearest = math.hypot(p[0] + t * d[0] - u.x, p[1] + t * d[1] - u.y)
-            cost = long + 6.0 * max(0.0, r0 - nearest)
-            if toward is not None:
-                cost += 40.0 * max(0.0, math.cos(a - toward) - 0.5)     # 正下风侧左右 60 度以内
-            x0, y0, _, x1, y1, _ = [float(v) for v in self.data['fence']]
-            if not (x0 + 2.0 < q[0] < x1 - 2.0 and y0 + 2.0 < q[1] < y1 - 2.0):
-                cost += 60.0
-            if world is not None and best is not None and cost >= best[0]:
-                continue
-            if world is not None:                                   # 路上离障碍物太近，就要绕、要减速，退得慢
-                tight = min(world.margin([p[0] + s * d[0], p[1] + s * d[1], p[2]]) for s in [i / 12.0 for i in range(13)])
-                cost += 30.0 * max(0.0, 1.0 - tight)
-            if best is None or cost < best[0]:
-                best = (cost, q)
+        for x, y in c:
+            for k in range(72):
+                a = 2.0 * math.pi * k / 72
+                q = [x + reach * math.cos(a), y + reach * math.sin(a)]
+                if any(math.hypot(q[0] - i, q[1] - j) < reach - 1e-6 for i, j in c):
+                    continue
+                d = [q[0] - p[0], q[1] - p[1]]
+                long = max(1e-6, math.hypot(*d))
+                cost = long
+                for (i, j), r in zip(c, r0):
+                    t = max(0.0, min(1.0, ((i - p[0]) * d[0] + (j - p[1]) * d[1]) / long ** 2))
+                    cost += 6.0 * max(0.0, min(r, reach) - math.hypot(p[0] + t * d[0] - i, p[1] + t * d[1] - j))
+                if toward is not None:
+                    cost += 40.0 * max(0.0, math.cos(a - toward) - 0.5)     # 正下风侧左右 60 度以内
+                if not self.within(q, 2.0):
+                    cost += 60.0
+                if world is not None and best is not None and cost >= best[0]:
+                    continue
+                if world is not None:                                       # 路上离障碍物太近，就要绕、要减速，退得慢
+                    tight = min(world.margin([p[0] + s * d[0], p[1] + s * d[1], p[2]]) for s in [i / 12.0 for i in range(13)])
+                    cost += 30.0 * max(0.0, 1.0 - tight)
+                if best is None or cost < best[0]:
+                    best = (cost, q)
         return [*best[1], float(p[2])]
 
-    def watch_point(self, unit, toward, world, first=None):
+    def watch_point(self, units, toward, world, first=None, skip=()):
         """
             在哪里盯着：上风侧，别的舱挡住的少。toward 是风往哪边吹 rad，不知道就写 None
-            ---first 是先盯着看的地方：再找一个地方，从舱那里看过去和它差 40 到 75 度。换个方向看，才分得清是前后哪个舱在冒烟
+            ---units 是出事的舱，看不准是哪一个的时候有好几个：对着它们中间看，离每一个都够远
+            ---first 是先盯着看的地方：再找一个地方，从舱那里看过去和它差 40 到 75 度。换个方向看，才分得清是前后哪个舱在冒烟。
+               围栏、避雷针挡着，这中间一个能去的地方都没有，才放宽到 110 度
+            ---skip 是试过、飞不到的地方
         """
+        middle = [self.middle(u) for u in units]
+        c = [sum(m[k] for m in middle) / len(middle) for k in range(3)]
         far, height = float(self.danger['watch']['distance']), float(self.danger['watch']['height'])
-        c, best = self.middle(unit), None
-        for k in range(36):
-            a = 2.0 * math.pi * k / 36
-            eye = [c[0] + far * math.cos(a), c[1] + far * math.sin(a), height]
-            if world.margin(eye) < 0.5 or self.blocked(eye, a + math.pi):
-                continue
-            if first is not None and not 0.69 < abs(math.remainder(a - math.atan2(first[1] - c[1], first[0] - c[0]), 2.0 * math.pi)) < 1.32:
-                continue
-            up = 1.0 if toward is None else -math.cos(a - toward)       # 正上风是 1，正下风是 -1
-            if up < 0.3:
-                continue
-            score = up + 1.5 * self.visible(unit, eye)
-            if best is None or score > best[0]:
-                best = (score, eye)
-        if best is None:
-            return None
-        return Stop(best[1], *self.aim(best[1], c), unit, c)
+
+        def away(a):
+            """从中间往 a 那边走多远，离每一个舱才都有 far"""
+            along = [(m[0] - c[0]) * math.cos(a) + (m[1] - c[1]) * math.sin(a) for m in middle]
+            return max(v + math.sqrt(max(0.0, far ** 2 - math.dist(c, m) ** 2 + v ** 2)) for v, m in zip(along, middle))
+        for widest in (1.32, 1.92):
+            best = None
+            for k in range(36):
+                a = 2.0 * math.pi * k / 36
+                eye = [c[0] + away(a) * math.cos(a), c[1] + away(a) * math.sin(a), height]
+                if not self.within(eye) or world.margin(eye) < 0.5 or self.blocked(eye, a + math.pi) or any(math.dist(eye, q) < 8.0 for q in skip):
+                    continue
+                if first is not None and not 0.69 < abs(math.remainder(a - math.atan2(first[1] - c[1], first[0] - c[0]), 2.0 * math.pi)) < widest:
+                    continue
+                up = 1.0 if toward is None else -math.cos(a - toward)       # 正上风是 1，正下风是 -1
+                if up < 0.3:
+                    continue
+                score = up + 1.5 * sum(self.visible(u, eye) for u in units) / len(units)
+                if best is None or score > best[0]:
+                    best = (score, eye)
+            if best is not None:
+                return Stop(best[1], *self.aim(best[1], c), units[0], c)
+            if first is None:
+                break
+        return None
 
     def visible(self, unit, eye):
         """从 eye 看这个舱，朝着这边的几个面有多大一部分没有被别的舱挡住"""
@@ -324,11 +364,13 @@ class StorageSite:
                         open_ += not any(crosses(eye, p, *s) for s in others)
         return open_ / max(1, total)
 
-    def with_danger(self, unit, world):
-        """加上警戒范围的障碍物地图：一根很高的柱子，谁也不能进去，也不能从上面过"""
-        u, away = self.units[unit], float(self.danger['away'])
+    def with_danger(self, units, world):
+        """加上警戒范围的障碍物地图：每个出事的舱一根很高的柱子，谁也不能进去，也不能从上面过"""
+        away = float(self.danger['away'])
         world.weave = True              # 绕着走，不从上面翻
-        world.capsule([u.x, u.y, -20.0], [u.x, u.y, float(self.data['fence'][5]) + 20.0], away - 1.0, 0.5, f'警戒范围 {unit}')
+        for unit in units:
+            u = self.units[unit]
+            world.capsule([u.x, u.y, -20.0], [u.x, u.y, float(self.data['fence'][5]) + 20.0], away, 0.5, f'警戒范围 {unit}')
         return world
 
     # ---------- 障碍物 ----------

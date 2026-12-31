@@ -34,8 +34,10 @@ def main():
     try:
         mission.run()
     except KeyboardInterrupt:
+        mission.stopped = '按了 Ctrl+C'
         code = 1
     except Exception as e:
+        mission.stopped = str(e)
         mission.say(f'任务中断：{e}')
         mission.go_home()
         code = 1

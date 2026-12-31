@@ -37,8 +37,8 @@ closeup:                # 有问题的地方下降、靠近，换两个方向再
   height: 17.0
   distance: 12.0
 
-# 每一种问题要修多久 h，排抢修顺序用。自己估的，换成本单位的
-repair: {fallen: 4.0, broken: 5.0, missing: 4.0, lean: 1.5, wires: 2.0, tree: 1.0, sheet: 0.5}
+# 每一种问题要修多久 h，排抢修顺序用；look 是没看清的，派人去看一处要多久。自己估的，换成本单位的
+repair: {fallen: 4.0, broken: 5.0, missing: 4.0, lean: 1.5, wires: 2.0, tree: 1.0, sheet: 0.5, look: 0.2}
 
 # 无人机离它们至少多远（从机身外廓算起）。以当地规程为准。杆子可能歪，树可能倒在线上，所以留得多
 keep:
