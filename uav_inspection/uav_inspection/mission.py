@@ -185,13 +185,13 @@ class Mission:
             self.say(f'{LEVEL_TITLES[result.level]}：{result.area} {result.item} {result.text}')
 
     # ---------- 飞 ----------
-    def fly(self, uav, points, timeout=180.0, **options):
-        """让一架自己飞一段，等它飞完。返回成不成"""
+    def fly(self, uav, points, timeout=180.0, quiet=False, **options):
+        """让一架自己飞一段，等它飞完。返回成不成。quiet：没有飞到也不说，由叫的地方去说"""
         flight = self.flights[uav] = self.client.fly_path(uav, points, **options)
         self.client.wait(lambda: flight.done, timeout, 1800.0)
         if not flight.done:
             flight.cancel()
-        if not (flight.done and flight.success):
+        if not (flight.done and flight.success) and not quiet:
             self.say(f'uav{uav} 先停下' if flight.message == '取消了' else f'uav{uav} 没有飞到：{flight.message or "超时"}')
         return flight.done and flight.success
 

@@ -956,6 +956,32 @@ def test_storage_called_off():
         assert all(m.done[u] == {0, 1} for u in m.site.units if all(m.allowed(s) for s in m.site.stops(u)))
 
 
+def test_storage_look_spoiled_by_retreat():
+    """正看着的时候被叫着往外退，那一眼没有看成：不怪相机，退好了接着去看别的舱，不能就这样回去了"""
+    pushed = []
+
+    def prepare(m):
+        alarm, retreat = m.alarm, m.retreat
+
+        def late(uav, unit, why, like, stop):
+            if m.danger is None:
+                other = next(u for u in m.uavs if u != uav)
+                p = m.client.states[other].position
+                p.x, p.y = 40.0, 30.0               # 报警的时候正在警戒范围里看着
+                pushed.append(other)
+            alarm(uav, unit, why, like, stop)
+
+        def shaken(uav):
+            retreat(uav)
+            if pushed == [uav]:
+                m.blind[uav] = 2                    # 一边退一边拍，两眼都没有看成
+                pushed.append(0)
+        m.alarm, m.retreat = late, shaken
+    m, found = storage_of(3, smoke='B6', far=True, prepare=prepare)
+    assert pushed[1:] == [0] and not any('看不清，先回去' in line for _, line in m.log)
+    assert all(m.done[u] == {0, 1} for u in m.site.units if all(m.allowed(s) for s in m.site.stops(u)))
+
+
 def test_storage_wind_unknown():
     """不知道风向也一样：退出去、换两个地方盯着看、写报告"""
     m, found = storage_of(2, hot={'B6-south': 82.0}.items(), smoke='B6', toward=None, people=[(53.6, 28.4)])
@@ -971,6 +997,8 @@ def test_storage_look_ahead():
     assert all(k.split('-')[0] != 'B6' for k, t in found if t == 'temperature')
     m, found = storage_of(3, hot={'B6-south': 82.0, 'B6-west': 82.0}.items(), far=True)         # 不冒烟、外面特别热，也一样
     assert m.danger['unit'] == 'B6' and '82' in m.danger['why'] and m.danger['at'] - m.start < 25.0
+    m.danger['looks'] = [SimpleNamespace(smoke=True)]           # 先看到热、后来盯着看又看到了烟，两样都写
+    assert m.why() == '外面有 82 度，在冒烟'
 
 
 def test_storage_unclear_smoke_from_far():
@@ -1083,5 +1111,5 @@ def test_storage_camera_dies_watching():
 def test_storage_hot_only():
     """没有烟、舱体外面特别热，也算险情"""
     m, found = storage_of(3, hot={'A6-roof': 63.0}.items())
-    assert m.danger['unit'] == 'A6' and '63 度' in found['A6', 'smoke'].text
+    assert m.danger['unit'] == 'A6' and '63 度' in found['A6', 'smoke'].text and '冒烟' not in m.summary[0]
     assert found['A6', 'smoke'].level == CRITICAL
