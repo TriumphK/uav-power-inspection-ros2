@@ -15,6 +15,7 @@ from geometry_msgs.msg import Point
 from uav_inspection import repair
 from uav_inspection.feeder_mission import FeederMission, merge_pole, merge_span
 from uav_inspection.line_mission import LineMission
+from uav_inspection.report import write_report
 from uav_inspection.room_mission import RoomMission
 from uav_inspection.share import share
 from uav_inspection.solar_mission import SolarMission
@@ -80,7 +81,7 @@ def bare(kind, site, uavs):
     m.node = SimpleNamespace(get_logger=lambda: SimpleNamespace(info=lambda text: None),
                              get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: InspectionResult().header.stamp)))
     m.publisher = SimpleNamespace(publish=lambda r: None)
-    m.summary, m.titles, m.scanning, m.flights, m.blind = [], {}, {}, {}, {u: 0 for u in uavs}
+    m.summary, m.titles, m.scanning, m.flights, m.blind, m.stopped = [], {}, {}, {}, {u: 0 for u in uavs}, ''
     with open(os.path.join(get_package_share_directory('uav_perception'), 'config', 'thermal.yaml'), encoding='utf-8') as f:
         m.rules = yaml.safe_load(f)
     return m
@@ -167,6 +168,17 @@ def test_string_never_found(line):
     assert found[('T1-L0', 'temperature')].level == UNKNOWN and '没有找到绝缘子' in found[('T1-L0', 'temperature')].text
     assert found[('T2-R1', 'temperature')].level == SERIOUS
     assert sum(r.level == NORMAL for r in found.values()) == len(found) - 4
+
+
+def test_report_says_unfinished(line, tmp_path):
+    """中途停下来的、有一架一直没有看成的，报告最前面要写出来，不能只写“0 项有问题”"""
+    line.stats, line.unseen, line.start, line.finish = {1: dict.fromkeys(('requests', 'images', 'raw_bytes', 'sent_bytes', 'compute_ms', 'scan_images', 'scan_ms'), 0)}, [], 0.0, 60.0
+    line.conclude(line.unknown(1, 'T1', 'T1-L0', 'insulator', '没有能用的图'))
+    text = open(write_report(line, str(tmp_path), {}), encoding='utf-8').read()
+    assert '任务中断' not in text and '一直没有看成' not in text and '没看成的，要人去看' in text
+    line.stopped, line.blind[1] = '编队一直没有排好', 3
+    text = open(write_report(line, str(tmp_path), {}), encoding='utf-8').read()
+    assert text.index('任务中断，没有看完') < text.index('uav1 到最后一直没有看成') < text.index('## 有问题的') and '编队一直没有排好' in text
 
 
 def test_tour_stops_when_blind(line):

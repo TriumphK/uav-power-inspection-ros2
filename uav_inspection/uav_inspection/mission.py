@@ -38,6 +38,7 @@ class Mission:
         self.results = []           # 最后的结论
         self.log = []               # (仿真时间, 说了什么)
         self.summary = []           # 写在报告最前面的几句话
+        self.stopped = ''           # 中途停下来的，为什么
         self.titles = {}            # 编号 -> 中文名
         self.unseen = []            # 没看清的编号，太多了不一条一条写，只放在 report.json 里
         self.stats = {u: {'requests': 0, 'images': 0, 'raw_bytes': 0, 'sent_bytes': 0, 'compute_ms': 0.0, 'scan_images': 0, 'scan_ms': 0.0} for u in self.uavs}
