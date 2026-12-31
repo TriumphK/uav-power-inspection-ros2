@@ -195,6 +195,14 @@ def test_report_says_unfinished(line, tmp_path):
     assert text.index('任务中断，没有看完') < text.index('uav1 到最后一直没有看成') < text.index('## 有问题的') and '编队一直没有排好' in text
 
 
+def test_report_never_took_off(line, tmp_path):
+    """没有起飞就中断了的，用时是 0，不能写成仿真已经开了多久"""
+    line.stats, line.unseen, line.start, line.finish, line.stopped = {1: dict.fromkeys(('requests', 'images', 'raw_bytes', 'sent_bytes', 'compute_ms', 'scan_images', 'scan_ms'), 0)}, [], None, None, '有的飞机没有准备好'
+    line.client.now, line.log = lambda: 637.0, [(636.2, '任务中断：有的飞机没有准备好')]
+    text = open(write_report(line, str(tmp_path), {}), encoding='utf-8').read()
+    assert '用时 0.0 分钟' in text and '- 0 s：任务中断' in text
+
+
 def test_tour_stops_when_blind(line):
     """连着几个地方都没有看成，后面的不再去"""
     went = []

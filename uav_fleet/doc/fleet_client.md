@@ -1,5 +1,5 @@
 ## fleet_client.py
-在自己的 Python 程序里指挥编队和单机。[uav_inspection](../../uav_inspection/README.md) 的两种巡检就是用它写的。
+在自己的 Python 程序里指挥编队和单机。[uav_inspection](../../uav_inspection/README.md) 的七种巡检就是用它写的。
 
 ```python
 import rclpy
@@ -25,7 +25,8 @@ client.home()
 | 函数 | 作用 |
 | --- | --- |
 | `states`、`reference` | 每架最近的状态、编队的目标 |
-| `wait(条件, 几秒)`、`sleep(几秒)` | 按仿真时间等 |
+| `wait_ready(几架)`、`not_ready(几架)` | 等它们都连上、可以起飞；没有等到的话，是哪一架、为什么 |
+| `wait(条件, 几秒)`、`sleep(几秒)` | 按仿真时间等。收到第一条 `/clock` 才开始算，所以仿真早就开着、程序后启动也没有关系 |
 | `form`、`move`、`pattern`、`hold`、`resume`、`home` | 指挥编队，返回（成不成，原因） |
 | `takeoff`、`goto`、`land`、`join`、`command` | 指挥一架 |
 | `fly_path` | 让一架自己飞一段，返回 `Flight`，看它的 `reached`、`holding`、`done` |

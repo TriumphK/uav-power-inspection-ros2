@@ -28,7 +28,6 @@ class FleetClient:
     def __init__(self, node):
         self.node = node
         self.states = {}            # 几号机 -> 最近一次的 UavState
-        self.heard = {}             # 几号机 -> 什么时候收到的，仿真时间
         self.reference = None
         self.fleet = node.create_client(FleetCommand, '/fleet/command')
         self.commands = {}
@@ -39,38 +38,41 @@ class FleetClient:
 
     def on_state(self, msg):
         self.states[msg.id] = msg
-        self.heard[msg.id] = self.now()
 
     def on_reference(self, msg):
         self.reference = msg
 
     def now(self):
+        """现在几点 s。用仿真时间的，收到第一条 /clock 以前是 0，之后一下子跳到仿真已经走了多久"""
         return self.node.get_clock().now().nanoseconds * 1e-9
 
     # ---------- 等 ----------
     def sleep(self, seconds, wall=1e9):
         """按仿真时间等"""
-        end, start = self.now() + seconds, time.time()
-        while self.now() < end and time.time() - start < wall and rclpy.ok():
-            time.sleep(0.02)
+        self.wait(lambda: False, seconds, wall)
 
     def wait(self, condition, timeout, wall=1e9):
-        """等条件成立，返回有没有等到。timeout 是仿真时间，wall 是真的时间，都是秒"""
-        end, start = self.now() + timeout, time.time()
+        """等条件成立，返回有没有等到。timeout 是仿真时间，收到了才开始算；wall 是真的时间。都是秒"""
+        end, start = None, time.time()
         while rclpy.ok():
             if condition():
                 return True
-            if self.now() > end or time.time() - start > wall:
+            now = self.now()
+            if end is None and now > 0.0:
+                end = now + timeout
+            if (end is not None and now >= end) or time.time() - start > wall:
                 return False
             time.sleep(0.02)
         return False
 
     def wait_ready(self, uavs, timeout=60.0):
-        """等这几架都连上、停在地上、可以起飞"""
-        return self.wait(lambda: all(u in self.states and self.states[u].available for u in uavs), timeout, 300.0)
+        """等这几架都连上、停在地上、可以起飞；用仿真时间的，还要收到了仿真时间，不然后面算的用时不对"""
+        return self.wait(lambda: self.now() > 0.0 and all(u in self.states and self.states[u].available for u in uavs), timeout, 300.0)
 
     def not_ready(self, uavs):
         """没准备好的是哪几架，为什么"""
+        if self.now() <= 0.0:
+            return '没有收到仿真时间 /clock。仿真启动了吗？真机上要写 use_sim_time:=false'
         return '，'.join(f'{u} 号 {self.states[u].message if u in self.states else "没有消息"}' for u in uavs
                         if u not in self.states or not self.states[u].available)
 
