@@ -101,6 +101,7 @@ SF6 压力的报警值、闭锁值，油温的限值，每台设备不一样，�
 | 可以盯着看温度还升不升：凤凰城消防 | https://pilot.phoenix.gov/firesite/Documents/205.20A%20Battery%20Energy%20Storage%20Systems.pdf |
 | 没有明火也要当成有爆炸危险：美国清洁电力协会 | https://portal.ct.gov/-/media/csc/3_petitions-medialibrary/petitions_medialibrary/mediapetitionnos1501-1600/pe1591/petitionersubmissions/acp_first-responders-guide-to-bess-incidents-62823.pdf |
 | 2019 年亚利桑那州的爆炸：舱门飞出去，一名消防员被掀到 73 英尺外 | https://firehouse.com/21229214 |
+| 热烟顺着风飘出去多远、升多高：升高多少和距离的 2/3 次方成正比（Briggs 的公式），用来认是哪个舱在冒烟：美国太平洋西北国家实验室 | https://mepas.pnnl.gov/mepas/formulations/air/4.0/4_11.html |
 | 储能设备测温 | https://magazine.flir.com/innovate-and-inspire/issue4-april2025/battery-manufacturing-storage-randd |
 
 舱体外面多热算异常、无人机要离多远，没有查到标准，是自己定的。

@@ -305,9 +305,10 @@ class Inspector:
         """拿这个舱和旁边几个舱的边对准以后的几张图。同样的几张图不重复算"""
         key = (unit, *(id(f) for f in frames))
         if self.cabin_frames[0] != key:
-            out, least = [], self.rules('storage')['align']
+            out, least, guess = [], self.rules('storage')['align'], None
             for f in frames:
-                camera, sure = storage.align(f.color, f.camera, self.site.around(unit))
+                camera, sure = storage.align(f.color, f.camera, self.site.around(unit), guess=guess)
+                guess = storage.moved(f.camera, camera) if sure > 0.8 else None
                 if sure < least:
                     camera = f.camera
                 out.append(Frame(f.color, camera, f.celsius, storage.follow(f.thermal_camera, f.camera, camera) if f.thermal_camera is not None else None))

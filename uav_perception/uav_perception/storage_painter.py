@@ -56,6 +56,24 @@ class Yard(Stage):
                 details(image, camera)
         self.things.append((c - [0, 0, h[2]], draw))
 
+    def drum(self, at, radius, tall, color, bands=()):
+        """圆的罐子、柱子：从一边亮到另一边暗，慢慢过渡，不细看也像一团灰烟。bands 是上面一圈一圈的颜色 [(从多高, 到多高, 颜色)]"""
+        at, n = np.array([at[0], at[1], 0.0]), 32 if radius > 0.6 else 16
+        self.box(at + [0.0, 0.0, 0.5 * tall], [1.6 * radius, 1.6 * radius, tall], np.eye(3), color)        # 只用来算影子
+        t = np.arange(n + 1) / n * 2.0 * math.pi
+        ring = at + radius * np.stack([np.cos(t), np.sin(t), np.zeros(n + 1)], 1)
+
+        def draw(image, camera):
+            for k in range(n):
+                m = 0.5 * (t[k] + t[k + 1])
+                out = np.array([math.cos(m), math.sin(m), 0.0])
+                if out @ (ring[k] - camera.t) < 0.0:
+                    for low, high, tone in ((0.0, tall, color), *bands):
+                        self.poly(image, camera, [ring[k] + [0, 0, low], ring[k + 1] + [0, 0, low], ring[k + 1] + [0, 0, high], ring[k] + [0, 0, high]], np.asarray(tone) * self.light(out))
+            if camera.t[2] > tall:
+                self.poly(image, camera, ring[:-1] + [0.0, 0.0, tall], np.asarray(color) * self.light(np.array([0.0, 0.0, 1.0])))
+        self.things.append((at, draw))
+
     def through(self, image, camera, hole, draw):
         """只在 hole 这个洞里面画"""
         uv, depth = camera.project(hole)
@@ -329,6 +347,18 @@ def clutter(stage, reach):
     for _ in range(rng.integers(0, 5)):                     # 灯杆
         c, tall = rng.uniform(-reach, reach, 2), rng.uniform(2.5, 9.0)
         stage.solid([*c, 0.5 * tall], [0.12, 0.12, tall], np.eye(3), np.ones(3) * rng.uniform(80, 200))
+    for _ in range(rng.integers(1, 4) if rng.random() < 0.45 else 0):   # 水罐、油罐、筒仓：圆的、灰的，最容易当成烟
+        a, far, radius = rng.uniform(0, 2 * math.pi), rng.uniform(0.6, 1.5) * reach, rng.uniform(0.7, 5.0)
+        tall = radius * rng.uniform(0.7, 3.0)
+        color = np.ones(3) * rng.uniform(110, 245) + rng.normal(0, 7, 3)
+        bands = [(z, z + rng.uniform(0.1, 0.4), color * rng.uniform(0.6, 1.1)) for z in rng.uniform(0.0, 0.9, rng.integers(0, 4)) * tall]
+        stage.drum([far * math.cos(a), far * math.sin(a)], radius, tall, color, bands)
+    for _ in range(rng.integers(0, 3)):                     # 避雷针、电杆
+        stage.drum(rng.uniform(-1.3 * reach, 1.3 * reach, 2), rng.uniform(0.08, 0.35), rng.uniform(8.0, 28.0), np.ones(3) * rng.uniform(90, 230))
+    for _ in range(rng.integers(1, 3) if rng.random() < 0.3 else 0):    # 房子
+        a, far = rng.uniform(0, 2 * math.pi), rng.uniform(0.9, 1.6) * reach
+        size = np.array([rng.uniform(6.0, 24.0), rng.uniform(5.0, 12.0), rng.uniform(3.0, 9.0)])
+        stage.solid([far * math.cos(a), far * math.sin(a), 0.5 * size[2]], size, yaw_rotation(rng.uniform(0, math.pi)), np.ones(3) * rng.uniform(110, 235) + rng.normal(0, 10, 3))
     for _ in range(rng.integers(0, 3)):                     # 人：几块颜色
         c, r = rng.uniform(-0.7 * reach, 0.7 * reach, 2), yaw_rotation(rng.uniform(0, 6.28))
         stage.solid([*c, 0.42], [0.28, 0.36, 0.84], r, rng.uniform(20, 140, 3))
@@ -351,7 +381,7 @@ def add_smoke(rng, image, camera, root, sun):
     small, big = rng.uniform(0.2, 0.7), rng.uniform(0.8, 3.2)
     until = rng.uniform(0.35, 1.0)                          # 刚冒出来的只有一小截
     dense, thin = rng.uniform(0.25, 2.2), rng.uniform(0.15, 0.7)
-    tone = np.array([1.0, 1.0, 1.0]) * (rng.uniform(150, 245) if rng.random() < 0.8 else rng.uniform(45, 140)) + rng.normal(0, 5, 3)
+    tone = np.array([1.0, 1.0, 1.0]) * (rng.uniform(150, 245) if rng.random() < 0.65 else rng.uniform(45, 165)) + rng.normal(0, 5, 3)        # 背着光的烟是灰的
     hard = rng.random() < 0.4
     tau, light = np.zeros((h, w), np.float32), np.zeros((h, w), np.float32)
     cover, paint_ = np.zeros((h, w), np.float32), np.zeros((h, w, 3), np.float32)
@@ -436,14 +466,20 @@ def paint(rng, shots=5):
     burning = cabins[int(rng.integers(len(cabins)))] if rng.random() < 0.75 else None
     out = []
     for _ in range(shots):
-        c = cabins[int(rng.integers(len(cabins)))]
-        near = rng.random() < 0.65
+        c = burning if burning is not None and rng.random() < 0.5 else cabins[int(rng.integers(len(cabins)))]
+        near = rng.random() < 0.55
         a, flat, height = rng.uniform(0, 2 * math.pi), rng.uniform(5.5, 13.0) if near else rng.uniform(14.0, 36.0), rng.uniform(5.0, 11.0) if near else rng.uniform(6.0, 16.0)
         eye = np.array([c.at[0] + flat * math.cos(a), c.at[1] + flat * math.sin(a), height])
         aim = c.at + [*rng.normal(0.0, 0.8 if near else 2.0, 2), rng.uniform(0.5, 2.5)]
         d = aim - eye
         camera = camera_at(eye, math.atan2(d[1], d[0]), math.atan2(-d[2], math.hypot(d[0], d[1])), rng.normal(0, 0.02))
+        pole = rng.random() < 0.12                          # 跟前正好有一根杆子，从上到下一道灰的
+        if pole:
+            b, away = math.atan2(d[1], d[0]) + rng.uniform(-0.45, 0.45), rng.uniform(1.2, 9.0)
+            stage.drum(eye[:2] + away * np.array([math.cos(b), math.sin(b)]), rng.uniform(0.05, 0.4), eye[2] + rng.uniform(-1.0, 14.0), np.ones(3) * rng.uniform(90, 235))
         image = stage.shoot(camera)
+        if pole:
+            stage.things.pop()
         alpha = np.zeros((HEIGHT, WIDTH), np.float32)
         if burning is not None and rng.random() < 0.8:
             size = burning.look['size']

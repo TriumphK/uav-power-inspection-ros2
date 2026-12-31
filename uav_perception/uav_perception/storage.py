@@ -81,9 +81,15 @@ def changed(camera, x):
     return out
 
 
-def align(image, camera, solids, reach=0.9):
+def moved(camera, better):
+    """从 camera 改到 better 挪了多少、转了多少，和 changed 的 x 一样"""
+    return np.concatenate([better.t - camera.t, cv2.Rodrigues(better.r @ camera.r.T)[0].reshape(3)])
+
+
+def align(image, camera, solids, reach=0.9, guess=None):
     """
         定位、姿态会差一点，拿舱的边来改正。返回 (改正以后的相机, 对得有多好 0 到 1)
+        ---guess 是上一张图改了多少：停着拍的几张差得都一样，先照着改，对得上就不用从头找
         ---先当成画面整个挪了一点，粗找几个差不多的位置：门缝、路上的线会碰巧对上几条边，所以不止一个
         ---每个位置再细调：一小段一小段地往两边找最近的边，解出相机该挪多少、转多少，来回几次
         ---最后看哪一个位置上每条边都落在实处。碰巧对上的，总有一两条边是空的
@@ -97,17 +103,24 @@ def align(image, camera, solids, reach=0.9):
     gray = cv2.GaussianBlur(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (0, 0), 1.0).astype(np.float32)
     slopes = cv2.Scharr(gray, cv2.CV_32F, 1, 0) / 32.0, cv2.Scharr(gray, cv2.CV_32F, 0, 1) / 32.0
     best, score = camera, 0.0
-    ahead = camera.r[:, 2]
-    for nearer in (0.0, 0.35, -0.35):                   # 都对不好的话，再从往前、往后挪一点的地方开始
-        for du, dv in shifts(gray, changed(camera, np.concatenate([nearer * ahead, np.zeros(3)])), points, along, which, reach):
-            x = fine(slopes, camera, np.concatenate([nearer * ahead, camera.r @ [dv / camera.fy, -du / camera.fx, 0.0]]), points, along)
-            if x is None:
-                continue
-            now = changed(camera, x)
-            fit = support(slopes, now, points, along, which) - 0.008 * float(((x / USUAL) ** 2).sum())      # 差不多好的，挑改得少的
+
+    def attempt(x):
+        x = fine(slopes, camera, x, points, along)
+        if x is None:
+            return camera, 0.0
+        now = changed(camera, x)
+        return now, support(slopes, now, points, along, which) - 0.008 * float(((x / USUAL) ** 2).sum())        # 差不多好的，挑改得少的
+    if guess is not None:
+        best, score = attempt(guess)
+        if score > 0.8:
+            return best, score
+    for nearer, side in ((0.0, 0.0), (0.35, 0.0), (-0.35, 0.0), (0.0, 0.4), (0.0, -0.4)):      # 对得不够好的话，再从往前、往后、往两边挪一点的地方开始
+        start = nearer * camera.r[:, 2] + side * camera.r[:, 0]
+        for du, dv in shifts(gray, changed(camera, np.concatenate([start, np.zeros(3)])), points, along, which, reach):
+            now, fit = attempt(np.concatenate([start, camera.r @ [dv / camera.fy, -du / camera.fx, 0.0]]))
             if fit > score:
                 best, score = now, fit
-        if score > 0.8:
+        if score > 0.88:
             break
     return best, score
 
@@ -328,7 +341,7 @@ def below(camera, top, far=60.0):
 def plume(camera, root, toward, climb, reach, fine=4):
     """
         从 root 冒出来的烟，在图上大概占哪些格子 (行, 列)，0 到 1
-        ---往下风侧飘，越飘越高、越散：飘出去 s 米时升高 climb * s^(2/3) 米，半径 0.45 + 0.2 s 米
+        ---往下风侧飘，越飘越高、越散：飘出去 s 米时升高 climb * s^(2/3) 米（Briggs 的公式），半径 0.45 + 0.2 s 米
     """
     s = np.linspace(0.2, reach, 9)
     line = np.stack([root[0] + s * math.cos(toward), root[1] + s * math.sin(toward), root[2] + climb * s ** (2.0 / 3.0)], 1)
