@@ -709,6 +709,13 @@ def test_storage_danger_drill(uavs):
     assert '险情' in m.summary[0] and '1 个人' in m.summary[2]
 
 
+def test_storage_wind_unknown():
+    """不知道风向也一样：退出去、换两个地方盯着看、写报告"""
+    m, found = storage_of(2, hot={'B6-south': 82.0}.items(), smoke='B6', toward=None, people=[(53.6, 28.4)])
+    assert m.danger['unit'] == 'B6' and found['B6', 'smoke'].level == CRITICAL and {k.place for k in m.danger['looks']} == {1, 2}
+    assert all(m.site.distance('B6', (p.x, p.y)) >= float(m.site.danger['away']) for t, _, p in m.client.targets if t > m.danger['clear'])
+
+
 def test_storage_look_ahead():
     """去远处的舱，路上先停下来往前看：舱在冒烟，没有走近就发现了"""
     m, found = storage_of(3, smoke='B6', far=True)
