@@ -2,7 +2,7 @@
 <!--
   x500：PX4 官方仿真用的机型（Holybro X500 V2），轴距 500 mm。室外巡线用
   质量、惯量、电机的参数取自 PX4-gazebo-models 的 x500，加了可见光、红外和向下的相机，一共 2.18 kg
-  gimbal:=true 时前面两个相机装在会俯仰的云台上，看光伏板、风机叶片用；总重、重心、转动惯量都不变
+  gimbal:=true 时前面两个相机装在会俯仰的云台上，看光伏板、风机叶片用；zoom_fov 不是 0 时云台上再装一个长焦，看表用；总重、重心、转动惯量都不变
   外形的网格由官方的网格减面得到，BSD-3，见 meshes/LICENSE
 -->
 <sdf version="1.9" xmlns:xacro="http://www.ros.org/wiki/xacro">
@@ -16,6 +16,7 @@
   <xacro:arg name="down_rate" default="15"/>
   <xacro:arg name="gimbal" default="false"/>
   <xacro:arg name="front_fov" default="0.873"/>
+  <xacro:arg name="zoom_fov" default="0"/>
   <xacro:include filename="parts.xacro"/>
 
   <xacro:property name="mesh" value="package://uav_description/meshes"/>
@@ -129,7 +130,7 @@
       <xacro:camera name="down" uav="$(arg name)" pose="0 0 -0.05 0 1.5707963 0" width="640" height="480" fov="1.396" rate="$(arg down_rate)" format="L8" far="60"/>
     </link>
     <xacro:if value="${gimbal}">
-      <xacro:gimbal uav="$(arg name)" x="${head_x}" z="${head_z}" mass="${head}" rate="$(arg camera_rate)" front_fov="$(arg front_fov)" thermal_fov="0.873"/>
+      <xacro:gimbal uav="$(arg name)" x="${head_x}" z="${head_z}" mass="${head}" rate="$(arg camera_rate)" front_fov="$(arg front_fov)" thermal_fov="0.873" zoom_fov="$(arg zoom_fov)"/>
     </xacro:if>
     <xacro:x500_rotor i="0" x="${arm}" y="${-arm}" dir="ccw"/>
     <xacro:x500_rotor i="1" x="${-arm}" y="${arm}" dir="ccw"/>

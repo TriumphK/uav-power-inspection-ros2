@@ -7,10 +7,10 @@ uint8 UNKNOWN=4     # 没看清，要重新看
 
 std_msgs/Header header
 uint8 uav           # 哪一架看的
-string area         # 杆塔、房间、支架或者叶片
+string area         # 杆塔、房间、支架、叶片、线路、间隔或者电池舱
 string item         # 设备编号
-string task         # temperature 测温，cabinet 机柜状态，person 人员，insulator 绝缘子，module 光伏组件，rotor 叶片停在哪里，blade 叶片表面
-string kind         # 哪一种问题，光伏组件、叶片用：hot 热斑，diode 旁路二极管导通，erosion 腐蚀，crack 裂纹……
+string task         # temperature 测温，cabinet 机柜状态，person 人员，insulator 绝缘子，module 光伏组件，rotor 叶片停在哪里，blade 叶片表面，feeder 杆子、导线，switch 分合位置，meter 读表，door 舱门，smoke 冒烟
+string kind         # 哪一种问题：光伏组件的 hot 热斑、diode 旁路二极管导通，叶片的 erosion 腐蚀、crack 裂纹，馈线的 fallen 倒了、wires 断线……见 uav_perception/README.md
 uint8 level
 float32 value       # 温度、人数这一类的数
 float32 around      # 测温：同一台设备别的地方一般多少度，没有同类可比时拿它比；不知道就是 NaN
