@@ -27,14 +27,14 @@
   {"name": "储能站考试 29 到 32", "run": "exam", "env": "KIND=storage FROM=29 TO=32 STORY=1"},
   {"name": "储能站考试 33 到 36", "run": "exam", "env": "KIND=storage FROM=33 TO=36 STORY=1"},
   {"name": "储能站考试 37 到 40", "run": "exam", "env": "KIND=storage FROM=37 TO=40 STORY=1"},
-  {"name": "变电站考试 1 到 4", "run": "exam", "env": "KIND=yard FROM=1 TO=4 STORY=1"},
-  {"name": "变电站考试 5 到 8", "run": "exam", "env": "KIND=yard FROM=5 TO=8 STORY=1"},
-  {"name": "变电站考试 9 到 12", "run": "exam", "env": "KIND=yard FROM=9 TO=12 STORY=1"},
-  {"name": "变电站考试 13 到 16", "run": "exam", "env": "KIND=yard FROM=13 TO=16 STORY=1"},
-  {"name": "变电站考试 17 到 20", "run": "exam", "env": "KIND=yard FROM=17 TO=20 STORY=1"},
   {"name": "变电站考试 21 到 24", "run": "exam", "env": "KIND=yard FROM=21 TO=24 STORY=1"},
   {"name": "变电站考试 25 到 28", "run": "exam", "env": "KIND=yard FROM=25 TO=28 STORY=1"},
   {"name": "变电站考试 29 到 32", "run": "exam", "env": "KIND=yard FROM=29 TO=32 STORY=1"},
   {"name": "变电站考试 33 到 36", "run": "exam", "env": "KIND=yard FROM=33 TO=36 STORY=1"},
-  {"name": "变电站考试 37 到 40", "run": "exam", "env": "KIND=yard FROM=37 TO=40 STORY=1"}
+  {"name": "变电站考试 37 到 40", "run": "exam", "env": "KIND=yard FROM=37 TO=40 STORY=1"},
+  {"name": "变电站考试 41 到 44", "run": "exam", "env": "KIND=yard FROM=41 TO=44 STORY=1"},
+  {"name": "变电站考试 45 到 48", "run": "exam", "env": "KIND=yard FROM=45 TO=48 STORY=1"},
+  {"name": "变电站考试 49 到 52", "run": "exam", "env": "KIND=yard FROM=49 TO=52 STORY=1"},
+  {"name": "变电站考试 53 到 56", "run": "exam", "env": "KIND=yard FROM=53 TO=56 STORY=1"},
+  {"name": "变电站考试 57 到 60", "run": "exam", "env": "KIND=yard FROM=57 TO=60 STORY=1"}
 ]
