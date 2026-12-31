@@ -166,6 +166,7 @@ def test_checker():
     stuck = good()
     assert c.fault('front', 3.0, stuck) == '' and '一直不变' in c.fault('front', 3.1, stuck) and '一直不变' in c.fault('front', 3.2, stuck)
     assert c.fault('zoom', 3.3, stuck) == '' and c.fault('front', 3.4, good()) == ''        # 每个相机各查各的，好了就接着用
+    assert c.fault('zoom', 3.5, noise(200.0)) == '' and '一个颜色' in c.fault('zoom', 3.6, blue) and '黑' in c.fault('zoom', 3.7, noise(0.0))      # 长焦对着白墙不算坏
     assert '热像仪' in c.fault('front', 4.0, good(), np.full((240, 320), -273.15)) and '热像仪' in c.fault('front', 4.1, good(), np.full((240, 320), 382.2))
 
 

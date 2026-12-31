@@ -1,7 +1,7 @@
 # poselog.py 架数：飞着的时候定位和真值差多少（按时间插值对齐），结束时打印统计和每 10 s 一行
 import math, signal, sys
 from collections import deque
-import rclpy
+import numpy as np, rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data as Q
 from nav_msgs.msg import Odometry

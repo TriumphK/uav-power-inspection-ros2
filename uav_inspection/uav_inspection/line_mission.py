@@ -22,6 +22,7 @@ class LineMission(Mission):
         self.speed = speed
         self.close_look = close_look
         self.first = {}             # 绝缘子串 -> 第一次看的结果 {'insulator': , 'temperature': }
+        self.found = set()          # 图上找到过的绝缘子串。没有找到的，不知道测温量的是不是它
         self.jobs = queue.Queue()   # 等着抵近看的
         self.scout = None           # 负责抵近的那一架
         self.scout_away = threading.Event()
@@ -84,6 +85,7 @@ class LineMission(Mission):
     def look_at(self, uav, tower, strings):
         for s in strings:
             self.first[s] = {r.task: r for r in self.look(uav, tower, [s], ['insulator', 'temperature'])}
+            self.mark(self.first[s].values())
 
     def judge_tower(self, tower):
         """一基塔的都看过了：三相的温度比一比，有问题的排队等抵近"""
@@ -101,12 +103,17 @@ class LineMission(Mission):
                 if not (t in doubt and self.close_look):
                     self.conclude(r or self.unknown(self.uavs[0], tower, s.id, t, '没有看到'))
 
+    def mark(self, results):
+        self.found |= {r.item for r in results if r.task == 'insulator' and r.level != UNKNOWN}
+
     def judge_heat(self, result, string):
         """和同一回路的另外两相比"""
         others = [self.first[k.id]['temperature'].value for k in self.site.strings
                   if k.tower == string.tower and k.side == string.side and k.id != string.id
                   and self.first.get(k.id, {}).get('temperature') is not None and self.first[k.id]['temperature'].level != UNKNOWN]
         result.level, _, result.text = judge_clamp(result.value, others, self.ambient, self.rules['clamp'])
+        if result.level == NORMAL and string.id not in self.found:
+            result.level, result.text = UNKNOWN, f'量到 {result.value:.1f} 度，但是没有找到绝缘子，不知道量的是不是它'
 
     # ---------- 脱队抵近 ----------
     def scout_loop(self):
@@ -137,7 +144,9 @@ class LineMission(Mission):
 
             def act(i):
                 s, doubt = todo[i]
-                for r in self.look(uav, s.tower, [s.id], doubt, close=True):
+                results = self.look(uav, s.tower, [s.id], doubt, close=True)
+                self.mark(results)
+                for r in results:
                     if r.level == UNKNOWN:
                         continue
                     left.discard((s.id, r.task))

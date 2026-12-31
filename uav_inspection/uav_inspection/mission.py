@@ -197,6 +197,7 @@ class Mission:
         """
             一个一个地方停下来看。stops 是 [(位置, 朝向)]，停在第 i 个的时候叫 act(i)
             ---每个地方停 hold 秒，够拍两张、算完；act 没有做完飞机就走了的话，那一次拍不到图
+            ---连着几个地方都没有看成，多半是相机坏了，后面的不再去
         """
         flight = self.client.fly_path(uav, [waypoint(*p, yaw, hold) for p, yaw in stops], speed=speed, **options)
         seen = 0
@@ -208,6 +209,10 @@ class Mission:
                 break
             seen = flight.reached
             act(seen - 1)
+            if self.blind[uav] > 3 and not flight.done:
+                self.say(f'uav{uav} 连着 {self.blind[uav]} 次都没有看成，后面的不去了')
+                flight.cancel()
+                break
         return flight
 
     def able(self):

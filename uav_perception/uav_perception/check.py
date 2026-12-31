@@ -11,7 +11,8 @@ import numpy as np
 
 DARK = 25.0         # 最亮的地方还不到这么亮（0 到 255），就是黑的
 PLAIN = 12.0        # 最亮和最暗差不到这么多，就是一个颜色
-FAINT = 22.0        # 差不到这么多，就是灰蒙蒙一片。七个场景里正常的图最少差 36
+FAINT = 22.0        # 差不到这么多，就是灰蒙蒙一片。七个场景里广角拍的，正常的最少差 36
+BLANK = 2.0         # 长焦只看得到一小块，对着白墙、天空拍的也算正常，所以只查是不是一点噪声都没有
 
 
 class Checker:
@@ -26,9 +27,9 @@ class Checker:
         low, high = np.percentile(color[::6, ::6].mean(axis=2), (1, 99))
         if high < DARK:
             return '可见光的图是黑的'
-        if high - low < PLAIN:
+        if high - low < (BLANK if name == 'zoom' else PLAIN):
             return '可见光的图只有一个颜色'
-        if high - low < FAINT:
+        if high - low < FAINT and name != 'zoom':
             return '可见光的图灰蒙蒙的，看不出东西，可能起雾了或者镜头脏了'
         if old is not None and stamp > old[0] and self.last[name][1] == old[1]:
             return '可见光的图一直不变'

@@ -100,14 +100,15 @@ def result(area, item, task, level=NORMAL, value=24.0, close=False):
 def line():
     m = bare(LineMission, 'line_220kv', [1])
     m.ambient, m.close_look, m.first, m.jobs, m.scout = 18.0, True, {}, queue.Queue(), 1
-    m.hot, m.blind = {}, {}         # 线夹多少度；(绝缘子串, 项目) 还要看不清几次
+    m.found = set()
+    m.hot, m.hazy = {}, {}          # 线夹多少度；(绝缘子串, 项目) 还要看不清几次
 
     def look(uav, area, items, tasks, close=False):
         out = []
         for t in tasks:
             level = NORMAL
-            if m.blind.get((items[0], t), 0) > 0:
-                m.blind[(items[0], t)] -= 1
+            if m.hazy.get((items[0], t), 0) > 0:
+                m.hazy[(items[0], t)] -= 1
                 level = UNKNOWN
             out.append(result(area, items[0], t, level, m.hot.get(items[0], 24.0), close))
         return out
@@ -120,6 +121,7 @@ def survey(m, sides):
     """第一遍只看得到 sides 这几侧，再把要抵近的都看完"""
     for s in m.site.strings:
         m.first[s.id] = {r.task: r for r in m.look(1, s.tower, [s.id], ['insulator', 'temperature'])} if s.side in sides else {}
+        m.mark(m.first[s.id].values())
     for t in m.site.towers:
         m.judge_tower(t.name)
     jobs = [m.jobs.get() for _ in range(m.jobs.qsize())]
@@ -151,11 +153,31 @@ def test_far_side_compared_later(line):
 
 def test_look_again(line):
     """第一次抵近没有看清其中一项，再看一次；一直看不清的写“没看清”"""
-    line.blind = {('T1-L0', 'insulator'): 2, ('T1-L1', 'temperature'): 9}
+    line.hazy = {('T1-L0', 'insulator'): 2, ('T1-L1', 'temperature'): 9}
     found = survey(line, 'LR')
     assert found[('T1-L0', 'insulator')].level == NORMAL and found[('T1-L0', 'insulator')].close
     assert found[('T1-L1', 'temperature')].level == UNKNOWN
     assert sum(r.level != NORMAL for r in found.values()) == 1
+
+
+def test_string_never_found(line):
+    """一直没有找到绝缘子的，不知道测温量的是不是它：量到正常也不能写正常；量到很热的照样报"""
+    line.hazy, line.hot['T2-R1'] = {('T1-L0', 'insulator'): 9, ('T2-R1', 'insulator'): 9}, 96.0
+    found = survey(line, 'LR')
+    assert found[('T1-L0', 'temperature')].level == UNKNOWN and '没有找到绝缘子' in found[('T1-L0', 'temperature')].text
+    assert found[('T2-R1', 'temperature')].level == SERIOUS
+    assert sum(r.level == NORMAL for r in found.values()) == len(found) - 4
+
+
+def test_tour_stops_when_blind(line):
+    """连着几个地方都没有看成，后面的不再去"""
+    went = []
+
+    def act(i):
+        went.append(i)
+        line.blind[1] += 1
+    flight = line.tour(1, [((float(k), 0.0, 5.0), 0.0) for k in range(9)], act)
+    assert went == [0, 1, 2, 3] and flight.done
 
 
 def test_without_close_look(line):
@@ -171,6 +193,28 @@ def test_share_out(uavs):
     plan = m.share_out()
     assert sorted(r.name for rooms in plan.values() for r in rooms) == sorted(r.name for r in m.site.rooms)
     assert all(plan[u] for u in m.uavs)
+
+
+def test_room_label_not_found():
+    """标识牌没有找到的柜子，测温不算看清；没有标识牌要看的照旧"""
+    m = bare(RoomMission, 'power_station', [1])
+    m.person_distance, m.speed, m.go = 2.0, 0.0, lambda uav, view: True
+    lost = 'G02'
+
+    def look(uav, area, items, tasks, **_):
+        if tasks == ['person']:
+            return [result(area, '', 'person', NORMAL, 0.0)]
+        out = [result(area, i, t, NORMAL, 27.0) for i in items for t in tasks]
+        for r in out:
+            r.around, r.confidence = 25.0, 0.9
+            if r.item == lost and r.task == 'cabinet':
+                r.level, r.confidence = UNKNOWN, 0.0
+        return out
+    m.look = look
+    m.visit(1, m.site.room('hv'))
+    found = {(r.item, r.task): r for r in m.results}
+    assert found[lost, 'temperature'].level == UNKNOWN and '标识牌' in found[lost, 'temperature'].text
+    assert all(r.level == NORMAL for (i, t), r in found.items() if i != lost)
 
 
 # ---------- 光伏 ----------
