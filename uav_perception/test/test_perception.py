@@ -806,6 +806,22 @@ def test_meter_not_sure():
         assert r.level == thermal.UNKNOWN or math.dist(where, s.meters['F102-B-leak'].center) < 1.0
 
 
+def test_meter_known_offset():
+    """位置、朝向差得多，自己的表看着也像旁边那一相的：先扣掉刚才看别的设备时偏了多少，就认得出来；扣完了还是旁边那一相的，照样不算"""
+    s = site('substation_110kv')
+    ins = Inspector(s, SHARE, 22.0)
+    f = dial_view(s, 'F102-B-leak', 0.95, 10.0)             # 眼前是自己的表，机头朝向差 10 度
+    off = yard.read_meter(f.color, f.camera, s.meters['F102-B-leak'], s.scales['leak'], rules_of('yard'))['offset']
+    trim = (math.radians(-10.0) + off[0], off[1])           # 上一块表量出来的：往左转多少、往下转多少才正对着
+    blind = ins.inspect([f, f], ['F102-B-leak'], ['meter'])[0][0]
+    known = ins.inspect([f, f], ['F102-B-leak'], ['meter'], trim)[0][0]
+    assert blind.level == thermal.UNKNOWN and known.level == thermal.NORMAL and known.value == pytest.approx(0.95, abs=0.05)
+    assert known.detail == pytest.approx(off, abs=0.004)    # 偏离画面正中多少，不因为扣了就变
+    gap = math.degrees(2.2 / math.dist(s.meters['F102-A-leak'].center, next(k for b in s.bays for k in s.stops(b) if 'F102-A-leak' in k.items).position))
+    g = dial_view(s, 'F102-A-leak', 0.95, gap)              # 以为自己对着 B 相，看到的是 A 相的表：知道自己没有偏，就不会当成 B 相的
+    assert ins.inspect([g, g], ['F102-B-leak'], ['meter'], (0.0, 0.0))[0][0].level == thermal.UNKNOWN
+
+
 def test_yard_rules():
     s, r = site('substation_110kv'), rules_of('yard')
     level = lambda *a: yard.judge_meter(s, *a)[0]

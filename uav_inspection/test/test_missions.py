@@ -640,7 +640,7 @@ def test_yard_find_dial(yard):
     assert yard.trim[1] == pytest.approx((0.052, -0.02))
     assert yard.flown[1][1][0].yaw == pytest.approx(stop.yaw + 0.05)
     yard.flown, yard.answers = [], {('131-sf6', 'meter'): (UNKNOWN, float('nan'), ())}          # 一直找不到：四周找一圈，然后算没看清
-    assert yard.read(1, '131', stop)[0].level == UNKNOWN and 5 < len(yard.flown) <= 14
+    assert yard.read(1, '131', stop)[0].level == UNKNOWN and 5 < len(yard.flown) <= 16
     assert len({round(points[0].position.x, 2) for _, points in yard.flown}) == 3               # 也往两边挪过：可能是被导线挡住了
 
 

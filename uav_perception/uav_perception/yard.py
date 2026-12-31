@@ -4,6 +4,7 @@ import math
 import cv2
 import numpy as np
 
+from uav_perception.camera import OPTICAL, pitch_rotation, yaw_rotation
 from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS
 
 """
@@ -35,6 +36,13 @@ def shifted(camera, du, dv):
     """同一个相机，画面整个挪了 (du, dv) 像素"""
     out = copy.copy(camera)
     out.cx, out.cy = camera.cx + du, camera.cy + dv
+    return out
+
+
+def turned(camera, left, down):
+    """同一个相机，机头再往左转 left、云台再往下 down rad"""
+    out = copy.copy(camera)
+    out.r = yaw_rotation(left) @ camera.r @ OPTICAL.T @ pitch_rotation(down) @ OPTICAL
     return out
 
 
@@ -180,16 +188,25 @@ def find_needle(red, u, v, radius, white, start, sweep):
     return math.degrees(angle), float(least[k] - max(0.0, float(others.max())))
 
 
-def read_meter(image, camera, meter, scale, rules):
+def on_plane(camera, uv, point, normal):
+    """画面上 uv 那个像素，落在过 point、朝着 normal 的平面上的哪一点"""
+    ray = camera.ray(*uv)
+    return camera.t + ray * float((np.asarray(point) - camera.t) @ normal) / float(ray @ normal)
+
+
+def read_meter(image, camera, meter, scale, rules, trim=(0.0, 0.0)):
     """
         从一张长焦图里读一块表。返回 {'value', 'sure', 'picture', 'offset', 'center'}，没有读出来时 value 是 NaN
         ---offset 是表盘偏离画面正中多少 rad：(往左转多少, 往下转多少)。没有拍全、没有拍清楚时照着它转过去；没有找到表盘就是 None
         ---center 是表盘在图上看到的地方，换算到空间里的位置
+        ---trim 是已经知道画面总是偏多少 rad（往左、往下）：找表盘、算它在哪里时都扣掉。
+           偏了有朝向的原因，也有位置的原因，分不开；读数时表盘看着有多斜，两种原因正好反着，扣一半最准
     """
     right, up = dial_axes(meter)
+    seen, camera = turned(camera, -trim[0], -trim[1]), turned(camera, -0.5 * trim[0], -0.5 * trim[1])
     size = 0.5 * float(scale['size'])                   # 表盘的半径 m，白的部分占 0.93
     out = {'value': float('nan'), 'sure': 0.0, 'picture': None, 'offset': None, 'center': None}
-    flat = flatten(image, camera, meter.center, right, up, REACH, COARSE, 255)       # 外面填成白的，免得把画面的边角当成黑的表壳
+    flat = flatten(image, seen, meter.center, right, up, REACH, COARSE, 255)         # 外面填成白的，免得把画面的边角当成黑的表壳
     if flat is None:
         return out
     u, v, sure = find_dial(cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY), 0.93 * size * COARSE)
@@ -197,6 +214,7 @@ def read_meter(image, camera, meter, scale, rules):
         return out
     half = 0.5 * len(flat)
     center = np.asarray(meter.center) + (u + 0.5 - half) / COARSE * right - (v + 0.5 - half) / COARSE * up
+    center = on_plane(camera, seen.project([center])[0][0], meter.center, np.cross(right, up))
     flat = flatten(image, camera, center, right, up, 1.7 * size, DOTS)
     half, gray = 0.5 * len(flat), cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY)
     found = center_dial(gray, half - 0.5, half - 0.5, 0.93 * size * DOTS)
@@ -205,7 +223,8 @@ def read_meter(image, camera, meter, scale, rules):
     if found is not None:
         center = center + (found[0] + 0.5 - half) / DOTS * right - (found[1] + 0.5 - half) / DOTS * up
     at = camera.project([center])[0][0]
-    out['center'], out['offset'] = center, (math.atan((camera.cx - at[0]) / camera.fx), math.atan((at[1] - camera.cy) / camera.fy))
+    out['center'] = on_plane(seen, at, meter.center, np.cross(right, up))
+    out['offset'] = math.atan((camera.cx - at[0]) / camera.fx), math.atan((at[1] - camera.cy) / camera.fy)
     turn = np.arange(12) / 12.0 * 2.0 * math.pi
     ring = camera.project(center + 1.12 * size * (np.cos(turn)[:, None] * right + np.sin(turn)[:, None] * up))[0]
     if found is None or ring.min() < 1.0 or ring[:, 0].max() > camera.width - 2 or ring[:, 1].max() > camera.height - 2:

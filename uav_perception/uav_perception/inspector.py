@@ -111,7 +111,7 @@ class Inspector:
                 out += [f for i in items for f in look(frames, i, state)]
                 continue
             if task == 'meter':
-                out += [f for i in items for f in self.meter(frames, i, 'lamp' in tasks)]
+                out += [f for i in items for f in self.meter(frames, i, 'lamp' in tasks, state)]
                 continue
             if task == 'lamp':
                 continue                # 和压力表一起看了
@@ -254,15 +254,17 @@ class Inspector:
                 f.level, f.text, f.confidence = UNKNOWN, VAGUE, 0.0
         return out
 
-    def meter(self, frames, item, lamp=False):
+    def meter(self, frames, item, lamp=False, state=()):
         """
             读一块表，正不正常由巡检任务判断。没有读出来时，detail 是表盘偏离画面正中多少 rad（往左、往下），照着转过去再看；空着是没有找到
             ---离旁边同样的表更近的不算：朝向差得多的时候，看到的可能是旁边那一相的
             ---几张图读出来的差得多，也不算
+            ---state 是这架飞机刚才看别的设备时画面偏了多少 rad（往左、往下），先扣掉再算表在哪里
         """
+        trim = (float(state[0]), float(state[1])) if len(state) >= 2 else (0.0, 0.0)
         rules, m = self.rules('yard'), self.site.meters[item]
         scale = self.site.scales[m.kind]
-        reads = [(yard.read_meter(f.color, f.camera, m, scale, rules), f) for f in frames]
+        reads = [(yard.read_meter(f.color, f.camera, m, scale, rules, trim), f) for f in frames]
         near = min((math.dist(m.center, k.center) for i, k in self.site.meters.items() if i != item and k.kind == m.kind), default=99.0)
         for r, _ in reads:
             if r['center'] is not None and math.dist(m.center, r['center']) > 0.45 * near:
@@ -283,7 +285,7 @@ class Inspector:
             out.append(Finding(item, 'meter', UNKNOWN, unit=scale['unit'], text='表盘没有拍清楚' if read['offset'] else '没有找到表盘', confidence=0.0, position=tuple(m.center), picture=read['picture'],
                                kind=m.kind, detail=read['offset'] or ()))
         if lamp:
-            state, sure, plate = yard.read_lamp(frame.color, frame.camera, read, self.site, m.device)
+            state, sure, plate = yard.read_lamp(frame.color, yard.turned(frame.camera, -trim[0], -trim[1]), read, self.site, m.device)
             words = {'closed': '合着', 'open': '分着', '': '没有看清指示牌'}[state]
             out.append(Finding(m.device, 'switch', NORMAL if state else UNKNOWN, text=words, confidence=sure, position=tuple(self.site.lamp(m.device)),
                                picture=read['picture'] if plate is None else cv2.resize(plate, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC), kind=state))

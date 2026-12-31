@@ -5,7 +5,7 @@ string[] tasks      # temperature 测温，cabinet 机柜状态，person 人员�
                     # feeder 台风后的杆子、导线，switch 刀闸转到哪里，meter 读表，lamp 开关的分合指示牌（和压力表一起看，要和 meter 一起写），door 舱门，smoke 有没有烟
 bool close          # 是抵近看
 float32 pitch       # 云台往下转多少 rad，0 是平着看。没有云台的不用管
-float32[] state     # 看叶片时要：机头朝向、停机角度 rad（rotor 看出来的），量准以后再加四个数，见 uav_sites 的 blade_offset。看烟时第一个数写风往哪边吹 rad，不知道就空着或者写 NaN；第二个数写 1 是说已经看到过烟了，放松一点看还在不在
+float32[] state     # 看叶片时要：机头朝向、停机角度 rad（rotor 看出来的），量准以后再加四个数，见 uav_sites 的 blade_offset。看烟时第一个数写风往哪边吹 rad，不知道就空着或者写 NaN；第二个数写 1 是说已经看到过烟了，放松一点看还在不在。读表时是刚才看别的设备画面偏了多少 rad：往左、往下
                     # 看馈线的一档，两头的杆子歪了时：两头的杆梢各偏了多少 m，往东、往北、往上，六个数
 ---
 bool success

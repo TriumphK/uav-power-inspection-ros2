@@ -8,7 +8,7 @@ from uav_perception.thermal import CRITICAL, NORMAL, UNKNOWN, judge_clamp
 
 # 找不到表盘时，在四周找一圈：往左、往下转多少度，往旁边挪多少 m（可能正好被导线挡住了）。长焦一眼能看到左右 6.9 度、上下 5.2 度
 AROUND = [(0.0, 0.0, 0.0), (4.6, 0.0, 0.0), (-4.6, 0.0, 0.0), (0.0, 0.0, 0.7), (0.0, 0.0, -0.7), (0.0, 3.4, 0.0), (0.0, -3.4, 0.0),
-          (4.6, 3.4, 0.0), (-4.6, 3.4, 0.0), (4.6, -3.4, 0.0), (-4.6, -3.4, 0.0)]
+          (4.6, 3.4, 0.0), (-4.6, 3.4, 0.0), (4.6, -3.4, 0.0), (-4.6, -3.4, 0.0), (9.2, 0.0, 0.0), (-9.2, 0.0, 0.0)]
 APART = {'temperature': 5.0, 'switch': 6.0}      # 两次看出来差这么多度以上，就是有一次没有看对
 
 
@@ -190,7 +190,7 @@ class YardMission(Mission):
         return True
 
     # ---------- 看表 ----------
-    def read(self, uav, bay, stop, tries=14):
+    def read(self, uav, bay, stop, tries=16):
         """
             用长焦看一块表。飞机的朝向会差两三度，长焦一眼只有七度宽，表不一定在画面里
             ---看到表盘、但是偏了或者没拍全，照着偏的多少转过去；没有看到就在四周找一圈
@@ -201,7 +201,7 @@ class YardMission(Mission):
         for _ in range(tries):
             if not self.go(uav, stop, aim):
                 break
-            results = self.look(uav, bay, stop.items, stop.tasks, pitch=stop.pitch + aim[1])
+            results = self.look(uav, bay, stop.items, stop.tasks, pitch=stop.pitch + aim[1], state=self.trim[uav])
             for r in results:
                 if r.task == 'lamp':        # 没有收到答复，结论还是记在开关上
                     r.task, r.item = 'switch', self.site.meters[r.item].device
