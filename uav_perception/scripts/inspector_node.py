@@ -35,7 +35,7 @@ from uav_sites import load_site
     ---scan：一边飞一边看，来一张算一张，不用停；叫停的时候答复这一路看到了什么
     ---装了云台时，先把云台转到请求里写的角度，转到了才拍；照片是哪个角度拍的，按云台自己报的算
     ---看表用长焦，别的用广角，看热不热再加上热像仪；用哪个才订阅哪个
-    ---图是黑的、一个颜色、一直不变，热像仪的数低得不可能：当成没有拍到，不拿去看，不然会把坏的也说成正常
+    ---图是黑的、灰蒙蒙的、一直不变，热像仪的数低得不可能：当成没有拍到，不拿去看，不然会把坏的也说成正常
     ---没有请求时什么都不订阅，几乎不占机载电脑，Gazebo 也不渲染相机
     ---时间都用图像、定位自己带的，不订阅 /clock（仿真里它每秒 250 次，Python 光收它就要占半个核）
     ---有问题的裁一张图留在机载电脑的 folder 里；答复里只有结果，再附一张更小的图
@@ -305,6 +305,7 @@ class InspectorNode(Node):
         try:
             self.drop_job()
             shots = max(3, self.shots) if {'blade', 'feeder'} & set(request.tasks) else self.shots         # 看叶片要三张里有两张看到才算
+            self.checker.contrast = math.inf
             frames, response.raw_bytes, fault = self.take(need_thermal, request.pitch, shots, main=main)
             response.images = len(frames) * (2 if need_thermal else 1)
             if not frames:
@@ -322,7 +323,7 @@ class InspectorNode(Node):
             self.busy = False
         if response.success:
             self.get_logger().info(f'uav{self.id} {request.area} {" ".join(request.items)}: {len(response.results)} results, '
-                                   f'{response.images} images, {response.compute_ms:.0f} ms')
+                                   f'{response.images} images, contrast {self.checker.contrast:.0f}, {response.compute_ms:.0f} ms')
         else:
             self.get_logger().warn(response.message)
         return response
@@ -365,6 +366,7 @@ class InspectorNode(Node):
             self.busy = True
             self.cameras(('front', 'thermal') if request.task in THERMAL else ('front',))
         self.answer = None
+        self.checker.contrast = math.inf
         self.job = Job(self, request)
         self.job.start()
 
@@ -386,7 +388,7 @@ class InspectorNode(Node):
             response.message = f'没有能用的图：{job.fault}'
         self.last_request = time.monotonic()
         self.busy = False
-        self.get_logger().info(f'uav{self.id} scan {request.area}: {len(response.seen)} seen, {len(findings)} results, {job.images} images, {1000.0 * spent:.0f} ms')
+        self.get_logger().info(f'uav{self.id} scan {request.area}: {len(response.seen)} seen, {len(findings)} results, {job.images} images, contrast {self.checker.contrast:.0f}, {1000.0 * spent:.0f} ms')
 
     def to_message(self, f, area, stamp, close):
         m = InspectionResult()

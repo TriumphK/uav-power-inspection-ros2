@@ -159,6 +159,7 @@ def test_checker():
     assert [c.fault('front', t, good(), warm) for t in (1.0, 1.1, 1.2)] == [''] * 3
     noise = lambda level: np.clip(rng.normal(level, 2.0, (360, 480, 3)), 0, 255).astype(np.uint8)
     assert '黑' in c.fault('front', 2.0, noise(0.0)) and '一个颜色' in c.fault('front', 2.1, noise(180.0))
+    assert '灰蒙蒙' in c.fault('front', 2.15, (0.25 * good() + 135.0).astype(np.uint8))
     blue = np.zeros((360, 480, 3), np.uint8)
     blue[..., 0] = 255                      # 没有信号时的蓝屏
     assert '一个颜色' in c.fault('front', 2.2, blue)
@@ -815,6 +816,33 @@ def test_storage_heat():
     assert judge('cooling', 36.0, warm) == thermal.NORMAL and judge('cooling', 23.0, warm) == thermal.SERIOUS
     assert judge('cooling', 23.0, [23.0, 24.0, 23.0]) == thermal.NORMAL         # 天冷，大家都没有开
     assert judge('skin', 40.0, []) == thermal.UNKNOWN
+
+
+def test_storage_not_clear():
+    """起雾、飞机不在它以为的地方：画面和舱对不上，温度、门、有没有烟都写没看清，不能写正常"""
+    s, rng = site('storage_station'), np.random.default_rng(8)
+    ins, stop = Inspector(s, SHARE, 22.0), s.stops('A3')[0]
+    here = lambda turn: Camera.from_fov(480, 360, 0.873, [0.22, 0.02, -0.06]).place(stop.position, yaw_rotation(stop.yaw + math.radians(turn)), stop.pitch)
+    warm = lambda turn: Camera.from_fov(320, 240, 0.873, [0.22, -0.02, -0.06]).place(stop.position, yaw_rotation(stop.yaw + math.radians(turn)), stop.pitch)
+    picture = cabin_picture(s, here(0.0), 'A3', rng)
+    fog = np.clip(0.08 * picture + 0.92 * 200.0 + rng.normal(0.0, 2.0, picture.shape), 0, 255).astype(np.uint8)
+    look = lambda image, turn=0.0: ins.inspect([Frame(image, here(turn), np.full((240, 320), 24.0, np.float32), warm(turn)) for _ in range(2)], ['A3'], ['temperature', 'door', 'smoke'])[0]
+    good = look(picture)
+    assert {f.level for f in good if f.task == 'temperature'} == {thermal.NORMAL} and min(f.confidence for f in good if f.task == 'temperature') > rules_of('storage')['clear']
+    assert next(f for f in good if f.task == 'smoke').level == thermal.NORMAL
+    for bad in (look(fog), look(picture, 25.0)):
+        assert [f.item for f in bad] == [f.item for f in good] and all(f.level == thermal.UNKNOWN for f in bad)
+
+
+def test_yard_not_clear():
+    """变电站测温也一样：瓷柱都对不上，就不知道量的是不是那个接头"""
+    s = site('substation_110kv')
+    ins = Inspector(s, SHARE, 22.0)
+    stop = next(k for k in s.stops('131') if not k.zoom and 'temperature' in k.tasks)
+    c, h = [Camera.from_fov(*k, [0.22, 0.0, -0.06]).place(stop.position, yaw_rotation(stop.yaw), stop.pitch) for k in ((480, 360, 0.873), (320, 240, 0.873))]
+    plain = np.clip(np.random.default_rng(1).normal(120.0, 3.0, (360, 480, 3)), 0, 255).astype(np.uint8)
+    found = ins.inspect([Frame(plain, c, np.full((240, 320), 24.0, np.float32), h)] * 2, stop.items, ['temperature'])[0]
+    assert len(found) == len(stop.items) and all(f.level == thermal.UNKNOWN for f in found)
 
 
 def test_smoke_source():

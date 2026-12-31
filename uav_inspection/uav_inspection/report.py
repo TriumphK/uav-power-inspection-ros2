@@ -65,7 +65,7 @@ def write_report(mission, folder, titles):
             f'一共 {len(rows)} 项，{len(bad)} 项有问题，{len(unsure)} 项没看成。', '']
     lost = [f'uav{u}' for u, n in mission.blind.items() if n > 1]
     if lost:
-        text += [f'**{"、".join(lost)} 到最后一直没有看成**，多半是相机坏了。没看成的单独列在下面，不能算没事。', '']
+        text += [f'**{"、".join(lost)} 到最后一直没有看成**：相机坏了、镜头脏了、起雾，或者位置不对，要先查清楚。没看成的单独列在下面，不能算没事。', '']
     text += [line for words in mission.summary for line in (words, '')]
     text += ['## 有问题的', ''] + (head + [show(r) for r in sorted(bad, key=lambda r: -r['level'])] if bad else ['没有。']) + ['']
     if unsure:

@@ -653,12 +653,12 @@ class Sky:
     wait_ready = staticmethod(lambda uavs, timeout: True)
 
 
-def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drift=(), far=False, like=None, vague=(), dead=lambda uav, m: False):
+def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drift=(), far=False, like=None, vague=(), dead=lambda uav, m: False, foggy=lambda uav, m: False):
     """
         储能站任务，飞行和识别都是假的：站在哪里就看到哪里该看到的。far：30 m 以内就看得出冒烟、特别热，不然要走近了才看得出
         ---drift 是看着有烟、看不准是谁的舱，写 B4-south 就只有从南边看才像
         ---like(眼睛在哪里) 给出烟像从各个舱冒出来的程度 {舱: 0 到 1}，最像的那个离得比 45 m 还远就是看不准。vague 是第一次看不清门的舱
-        ---dead(几号机, 任务) 是相机坏了没有
+        ---dead(几号机, 任务) 是相机坏了没有，foggy 是图拍到了、但是连舱都看不清
     """
     node = MagicMock()
     node.get_clock.return_value.now.return_value.to_msg.return_value = InspectionResult().header.stamp
@@ -671,6 +671,10 @@ def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drif
         if dead(uav, m):
             m.blind[uav] += 1
             return [m.unknown(uav, area, i, t, '没有能用的图', close) for t in tasks for i in (items if t != 'person' else [''])]
+        if foggy(uav, m):
+            out = [result(area, items[0], t, NORMAL if t == 'person' else UNKNOWN) for t in tasks]
+            m.blind[uav] = m.blind[uav] + 1 if m.vague(out) else 0
+            return out
         m.blind[uav] = 0
         unit, eye = items[0], m.at(uav)
         clear = s.distance(unit, eye) < (30.0 if far else 13.0) or m.danger is not None
@@ -813,13 +817,14 @@ def test_storage_drifting_smoke():
     assert m.danger is None and found['B6', 'smoke'].level == CRITICAL and '看不出来是哪个舱' in m.summary[0]
 
 
-def test_storage_dead_camera():
-    """有一架的相机坏了：看不见就不靠近，先回去，它拿的舱别的看完；全坏了就一个舱都不能算没事"""
-    m, found = storage_of(3, dead=lambda uav, _: uav == 2)
+@pytest.mark.parametrize('how', ['dead', 'foggy'])
+def test_storage_dead_camera(how):
+    """有一架的相机坏了，或者镜头脏了：看不清就不靠近，先回去，它拿的舱别的看完；全都看不清，就一个舱都不能算没事"""
+    m, found = storage_of(3, **{how: lambda uav, _: uav == 2})
     assert {k for k, t in found if t == 'temperature'} == set(m.site.parts) and all(r.level == NORMAL for r in found.values()) and not m.left
     stops = [s.position for u in m.site.units for s in m.site.stops(u)]
     assert not any(math.dist((p.x, p.y, p.z), s) < 0.5 for _, u, p in m.client.targets if u == 2 for s in stops)
-    m, found = storage_of(2, dead=lambda *_: True)
+    m, found = storage_of(2, **{how: lambda *_: True})
     assert {k for k, t in found} == set(m.site.units) and all(r.level == UNKNOWN for r in found.values()) and f'{len(m.site.units)} 个舱没有看成' in m.summary[0]
 
 

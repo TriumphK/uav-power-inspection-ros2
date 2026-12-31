@@ -1,6 +1,6 @@
 # 不开 Gazebo：用 rast 代替相机，给 fast_sim 的无人机拍照。virtual_cam.py 场景.bin 机型 架数 [前视视角] [云台 0/1]
 # VC_BIAS=位置m,朝向度,姿态度 是相机位姿的误差，VC_SEED 是它的随机种子；VC_DEAD=几号机:怎么坏的@第几秒，例如 2:black@60,3:cold：
-#   black 全黑，blue 蓝屏，stuck 图卡住不动（这三种热像仪也没有数据），cold 只有热像仪没有数据。退出时打印见过的最平淡的图
+#   black 全黑，blue 蓝屏，stuck 图卡住不动（这三种热像仪也没有数据），cold 只有热像仪没有数据，fog 大雾、镜头很脏（热像仪也看不清）
 import math, subprocess, sys, threading, time
 import numpy as np, cv2, rclpy
 from rclpy.node import Node
@@ -24,6 +24,7 @@ def broken(i, c, stamp, im):
     t = stamp.sec + stamp.nanosec * 1e-9; begun[0] = t if begun[0] is None else begun[0]
     if i not in DEAD or t - begun[0] < DEAD[i][1]: return im
     how = DEAD[i][0]
+    if how == 'fog': return np.median(im) + .1 * (im - np.median(im)) if c == 'thermal' else np.clip(.1 * im + 180. + rng.normal(0, 2, im.shape), 0, 255).astype(np.uint8)
     if c == 'thermal': return im * 0
     if how == 'black': return np.clip(im * 0. + rng.normal(0, 2, im.shape), 0, 255).astype(np.uint8)
     if how == 'blue': return np.zeros_like(im) + np.array([0, 0, 255], np.uint8)

@@ -7,7 +7,8 @@ case $K in line) S=line_220kv;; room) S=power_station; M=fast250;; solar) S=sola
 CAM=$(python3 -c "from uav_sites import load_site; c = load_site('$H/../../uav_sites/config/$S.yaml').camera; print(c['front_fov'], int(c['gimbal']), c.get('zoom_fov', 0.0))")
 [ $M = fast250 ] && CAM="1.222 0 0.0"       # 小机型的相机是固定的
 P=(); stop(){ for p in ${P[@]}; do kill -INT -- -$p 2>/dev/null; done; sleep 2; for p in ${P[@]}; do kill -9 -- -$p 2>/dev/null; done; }
-trap stop EXIT; export RAST_SHADOW=${RAST_SHADOW:-0.05} ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-7}; rm -rf /tmp/rep_$K$N /tmp/vc_flat_$ROS_DOMAIN_ID.txt
+[ $K = turbine ] && RAST_SHADOW=${RAST_SHADOW:-0}      # 叶片和阳光差不多平行，画影子会出锯齿，看着像油污
+trap stop EXIT; trap "exit 1" INT TERM; export RAST_SHADOW=${RAST_SHADOW:-0.05} ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-7}; rm -rf /tmp/rep_$K$N /tmp/vc_flat_$ROS_DOMAIN_ID.txt
 setsid ros2 launch uav_simu fast_sim_launch.py uavs:=$N model:=$M site:=$S > /tmp/run_sim_$K.log 2>&1 & P+=($!); sleep 4
 setsid python3 $H/virtual_cam.py /tmp/w_$S/scene.bin $M $N $CAM > /tmp/run_cam_$K.log 2>&1 & P+=($!); sleep 3
 setsid ros2 launch uav_inspection ${K}_inspection_launch.py uavs:=$N folder:=/tmp/rep_$K$N $XARGS > /tmp/run_task_$K.log 2>&1 & P+=($!)

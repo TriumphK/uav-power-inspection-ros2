@@ -68,6 +68,10 @@ class StorageMission(Mission):
         self.finish = client.now()
         self.wrap_up()
 
+    def vague(self, results):
+        """连舱都没有看清。有没有烟就不知道，不能当成没有"""
+        return any(r.task == 'smoke' and r.level == UNKNOWN and not r.kind for r in results)
+
     # ---------- 分活 ----------
     def next_unit(self, uav):
         """拿下一个舱：离家远的先看，差不多远的挑近的；在警戒范围里的不拿"""
@@ -91,7 +95,7 @@ class StorageMission(Mission):
         while True:
             self.step_aside(uav)
             if self.blind[uav]:             # 看不见还往前飞，冒烟了也不知道；一直拿着舱，别的也看不了
-                self.say(f'uav{uav} 的相机看不了，先回去，没有看的留给别的')
+                self.say(f'uav{uav} 看不清，先回去，没有看的留给别的')
                 break
             unit = self.next_unit(uav)
             if unit is None:
@@ -137,7 +141,7 @@ class StorageMission(Mission):
             again = self.see(uav, unit, stop, FAR)
             self.keep(uav, unit, [r for r in again if r.task == 'person' or r.task == 'smoke' and r.level == CRITICAL])
             why = self.trouble(again)
-            if self.blind[uav]:             # 没有看成，不等于没有烟
+            if self.blind[uav]:             # 没有看清，不等于没有烟
                 return False
             if why is None and any(s.task == 'smoke' and s.level == CRITICAL for s in again):
                 self.say(f'uav{uav} 换个地方看，还是有烟，还是看不准是哪个舱的')
@@ -156,7 +160,7 @@ class StorageMission(Mission):
         stops = sorted(self.site.stops(unit), key=lambda s: math.dist(s.position, self.at(uav)))
         missed = 0
         for k, stop in enumerate(stops):
-            if self.blind[uav]:             # 相机看不了，不靠近。一眼都没有看的放回去，让别的来看
+            if self.blind[uav]:             # 看不清就不靠近。一眼都没有看的放回去，让别的来看
                 missed += len(stops) - k
                 break
             self.step_aside(uav)
@@ -344,7 +348,7 @@ class StorageMission(Mission):
             while wrong is None:
                 self.stare(uav, unit, stop, places[-1], len(places))
                 if self.blind[uav] > 2:
-                    self.say(f'uav{uav} 的相机看不了，{unit} 要请人马上去看着')
+                    self.say(f'uav{uav} 看不清，{unit} 要请人马上去看着')
                     return
                 if again is not None and len(places[-1]) >= 3:      # 换个地方看，去不了就回来
                     if go(again):

@@ -74,7 +74,7 @@ static void render(const Cam& cam) {
   fclose(f);
 }
 static bool parse(const std::string& line, Cam& c) { std::istringstream s(line); s>>c.mode>>c.w>>c.h>>c.fx>>c.fy>>c.cx>>c.cy; for (float& v : c.R) s>>v; s>>c.t.x>>c.t.y>>c.t.z>>c.out; return !c.out.empty(); }
-int main(int argc,char** argv) { load(argv[1]); if (const char* e=getenv("RAST_SHADOW")) make_shadow(atof(e)); std::ifstream f(argc>2?argv[2]:"/dev/stdin"); std::vector<Cam> cams; std::string line; bool any=false; while (std::getline(f,line)) { if (line=="GO") {
+int main(int argc,char** argv) { load(argv[1]); if (const char* e=getenv("RAST_SHADOW")) if (atof(e)>0) make_shadow(atof(e)); std::ifstream f(argc>2?argv[2]:"/dev/stdin"); std::vector<Cam> cams; std::string line; bool any=false; while (std::getline(f,line)) { if (line=="GO") {
 #pragma omp parallel for schedule(dynamic)
   for (size_t i=0;i<cams.size();++i) render(cams[i]);
   cams.clear(); any=true; printf("OK\n"); fflush(stdout); continue; } Cam c; if (parse(line,c)) cams.push_back(c); }

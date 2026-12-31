@@ -32,7 +32,7 @@ class Mission:
         self.scanners = {u: node.create_client(Scan, f'/uav{u}/scan') for u in self.uavs}
         self.scanning = {}          # 几号机 -> 正在边飞边看什么
         self.flights = {}           # 几号机 -> 最近一次 fly，中途要叫停时用
-        self.blind = {u: 0 for u in self.uavs}      # 连着几次没有看成：多半是相机坏了
+        self.blind = {u: 0 for u in self.uavs}      # 连着几次没有看成：没有拍到能用的图，或者什么都没有看清
         self.publisher = node.create_publisher(InspectionResult, '/inspection/results', QoSProfile(depth=100))
         self.lock = threading.Lock()
         self.results = []           # 最后的结论
@@ -125,12 +125,16 @@ class Mission:
                 continue
             self.count(uav, response)
             if response.success:
-                self.blind[uav] = 0
+                self.blind[uav] = self.blind[uav] + 1 if self.vague(response.results) else 0
                 return list(response.results)
             why = response.message
         self.blind[uav] += 1
         self.say(f'uav{uav} 看 {area} {" ".join(items)} 没有成功：{why}')
         return [self.unknown(uav, area, item, task, why, close) for task in tasks for item in (items if task != 'person' else [''])]
+
+    def vague(self, results):
+        """图拍到了，但是什么都没有看清：起雾、镜头脏了、飞机不在它以为的地方。和没有拍到一样算，哪种任务要就自己写"""
+        return False
 
     def scan_on(self, uav, area, task, items, pitch=0.0, state=()):
         """让一架开始边飞边看，返回成不成"""

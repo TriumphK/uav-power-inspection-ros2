@@ -1,31 +1,40 @@
+import math
 import zlib
 
 import numpy as np
 
 """
     拍来的图能不能用
-    ---镜头盖没有摘、相机断线、图卡住不动、热像仪没有数据：这样的图里什么问题都看不到，照着看会把坏的设备也说成正常
+    ---镜头盖没有摘、相机断线、图卡住不动、热像仪没有数据，镜头上一层水汽、大雾：这样的图里什么问题都看不到，照着看会把坏的设备也说成正常
     ---所以先查图，不能用的当成没有拍到，写明为什么
 """
+
+DARK = 25.0         # 最亮的地方还不到这么亮（0 到 255），就是黑的
+PLAIN = 12.0        # 最亮和最暗差不到这么多，就是一个颜色
+FAINT = 22.0        # 差不到这么多，就是灰蒙蒙一片。七个场景里正常的图最少差 36
 
 
 class Checker:
     def __init__(self):
         self.last = {}          # 相机 -> (时间, 校验码)，看图是不是一直不变
+        self.contrast = math.inf        # 能用的图里最平淡的一张，最亮和最暗差多少。写在日志里，一次比一次小就该擦镜头了
 
     def fault(self, name, stamp, color, celsius=None):
         """能用返回空的，不能用返回为什么。真的相机总有噪声，不会有两张一个字节都不差"""
         old = self.last.get(name)
         self.last[name] = stamp, zlib.crc32(color)
         low, high = np.percentile(color[::6, ::6].mean(axis=2), (1, 99))
-        if high < 25.0:
+        if high < DARK:
             return '可见光的图是黑的'
-        if high - low < 12.0:
+        if high - low < PLAIN:
             return '可见光的图只有一个颜色'
+        if high - low < FAINT:
+            return '可见光的图灰蒙蒙的，看不出东西，可能起雾了或者镜头脏了'
         if old is not None and stamp > old[0] and self.last[name][1] == old[1]:
             return '可见光的图一直不变'
         if celsius is not None:
             middle = float(np.median(celsius[::4, ::4]))
             if not -60.0 < middle < 200.0:
                 return f'热像仪的数不对，中间值是 {middle:.0f} 度'
+        self.contrast = min(self.contrast, float(high - low))
         return ''
