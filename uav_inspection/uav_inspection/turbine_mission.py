@@ -85,7 +85,7 @@ class TurbineMission(Mission):
             self.share_spots(self.left_over() if spare else self.spots, self.uavs[:n] if spare else self.uavs)
             client.wait(lambda: self.jobs.unfinished_tasks == 0, 900.0, 3600.0)
         self.wrap_up()
-        self.say('看完了，返航')
+        self.say('巡检结束，返航')
         self.go_home()
         self.finish = client.now()
 

@@ -57,7 +57,7 @@ class RoomMission(Mission):
             t.start()
         for t in threads:
             t.join()
-        self.say('都看完了')
+        self.say('巡检结束')
         self.go_home()
         self.finish = self.client.now()
 

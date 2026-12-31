@@ -43,7 +43,7 @@ class YardMission(Mission):
         for u, mine in self.plan.items():
             self.say(f'uav{u} 去 {"、".join(self.titles[b] for b, _ in mine) or "（没有间隔）"}')
         self.together([(self.one, u, mine) for u, mine in self.plan.items() if mine])
-        self.say('都看完了，返航')
+        self.say('巡检结束，返航')
         self.go_home()
         self.finish = client.now()
 

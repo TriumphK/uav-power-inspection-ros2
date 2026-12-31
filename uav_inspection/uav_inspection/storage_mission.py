@@ -68,7 +68,7 @@ class StorageMission(Mission):
         self.say(f'{len(self.uavs)} 架起飞，巡 {site.name}，{len(site.units)} 个舱')
         self.order('起飞集合', lambda: client.form('line', self.uavs, 4.0, (self.home[0] + 4.0, self.home[1], site.patrol['height']), 0.0))
         self.together([(self.one, u) for u in self.uavs])
-        self.say('都看完了，返航')
+        self.say('巡检结束，返航')
         self.go_home()
         self.finish = client.now()
         self.wrap_up()

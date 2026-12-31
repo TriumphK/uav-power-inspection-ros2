@@ -53,7 +53,7 @@ class SolarMission(Mission):
             if not (self.close_look and r.item in site.modules):
                 self.conclude(r)
         self.wrap_up()
-        self.say('看完了，返航')
+        self.say('巡检结束，返航')
         self.go_home()
         self.finish = client.now()
 

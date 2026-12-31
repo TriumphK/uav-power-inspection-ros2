@@ -52,7 +52,7 @@ class FeederMission(Mission):
         self.tell()
         self.close_up()
         self.wrap_up()
-        self.say('看完了，返航')
+        self.say('巡检结束，返航')
         self.go_home()
         self.finish = client.now()
 

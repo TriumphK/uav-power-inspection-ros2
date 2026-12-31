@@ -168,6 +168,10 @@ def test_checker():
     assert c.fault('zoom', 3.3, stuck) == '' and c.fault('front', 3.4, good()) == ''        # 每个相机各查各的，好了就接着用
     assert c.fault('zoom', 3.5, noise(200.0)) == '' and '一个颜色' in c.fault('zoom', 3.6, blue) and '黑' in c.fault('zoom', 3.7, noise(0.0))      # 长焦对着白墙不算坏
     assert '热像仪' in c.fault('front', 4.0, good(), np.full((240, 320), -273.15)) and '热像仪' in c.fault('front', 4.1, good(), np.full((240, 320), 382.2))
+    wall = np.full((360, 480, 3), 140, np.uint8)            # 仿真里的墙，一点噪声都没有
+    assert '一个颜色' in c.fault('front', 5.0, wall) and '一个颜色' in Checker().fault('zoom', 5.0, wall)
+    assert c.fault('zoom', 9.0, good()) == '' and [c.fault('zoom', t, wall) for t in (12.0, 12.1, 60.0)] == [''] * 3        # 刚才还拍到过东西，是正对着墙
+    assert '一个颜色' in c.fault('zoom', 70.0, wall) and c.fault('zoom', 71.0, good()) == ''       # 一分钟都是这样，就是坏了
 
 
 def test_cut_strip():
@@ -804,6 +808,9 @@ def test_meter_not_sure():
         r = ins.inspect([f, f], ['F102-B-leak'], ['meter'])[0][0]
         where = yard.read_meter(f.color, f.camera, s.meters['F102-B-leak'], s.scales['leak'], rules_of('yard'))['center']
         assert r.level == thermal.UNKNOWN or abs(where[0] - s.meters['F102-B-leak'].center[0]) < 1.0       # 几相顺着 x 排
+    for stop in [k for b in s.bays for k in s.stops(b) if k.zoom]:          # 正对着一面墙，一点花纹、一点噪声都没有
+        wall = Frame(np.full((360, 480, 3), 140, np.uint8), Camera.from_fov(480, 360, 0.12).place(stop.position, yaw_rotation(stop.yaw), stop.pitch))
+        assert all(r.level == thermal.UNKNOWN and not len(r.detail) for r in ins.inspect([wall, wall], stop.items, stop.tasks)[0])
 
 
 def test_meter_known_offset():

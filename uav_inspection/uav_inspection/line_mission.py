@@ -78,7 +78,7 @@ class LineMission(Mission):
             self.scout = client.members()[0]
             threading.Thread(target=self.scout_loop, daemon=True).start()
         client.wait(lambda: self.jobs.unfinished_tasks == 0, 600.0, 3600.0)
-        self.say('看完了，返航')
+        self.say('巡检结束，返航')
         self.go_home()
         self.finish = client.now()
 
