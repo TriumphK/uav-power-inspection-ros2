@@ -33,6 +33,7 @@ from uav_sites import load_site
     ---inspect：等飞机停稳，拍几张，当场算完，答复结果
     ---scan：一边飞一边看，来一张算一张，不用停；叫停的时候答复这一路看到了什么
     ---装了云台时，先把云台转到请求里写的角度，转到了才拍；照片是哪个角度拍的，按云台自己报的算
+    ---看表用长焦，别的用广角，看热不热再加上热像仪；用哪个才订阅哪个
     ---没有请求时什么都不订阅，几乎不占机载电脑，Gazebo 也不渲染相机
     ---时间都用图像、定位自己带的，不订阅 /clock（仿真里它每秒 250 次，Python 光收它就要占半个核）
     ---有问题的裁一张图留在机载电脑的 folder 里；答复里只有结果，再附一张更小的图
@@ -40,6 +41,7 @@ from uav_sites import load_site
 
 
 THERMAL = ('temperature', 'person', 'module')       # 要红外图的检查项目
+ZOOM = ('meter', 'lamp')                            # 用长焦看的检查项目
 QUIET = SubscriptionEventCallbacks(use_default_callbacks=False)     # 相机随时开关：带着默认的事件回调，退订时 rclpy 正好在等它就会抛异常
 
 
@@ -88,7 +90,8 @@ class InspectorNode(Node):
         self.id = self.declare_parameter('id', 1).value
         site_file = self.declare_parameter('site_file', '').value
         self.mounts = {'front': self.declare_parameter('front', [0.17, 0.02, -0.035]).value,
-                       'thermal': self.declare_parameter('thermal', [0.17, -0.02, -0.035]).value}
+                       'thermal': self.declare_parameter('thermal', [0.17, -0.02, -0.035]).value,
+                       'zoom': self.declare_parameter('zoom', [0.17, 0.0, -0.035]).value}
         self.gimbal = self.declare_parameter('gimbal', False).value         # 前面的相机装在会俯仰的云台上
         self.shots = self.declare_parameter('shots', 2).value               # 每次看几张
         self.steady_speed = self.declare_parameter('steady_speed', 0.35).value   # 慢于多少 m/s 才拍
@@ -102,10 +105,11 @@ class InspectorNode(Node):
 
         self.lock = threading.Lock()
         self.odoms = deque(maxlen=250)
-        self.images = {'front': deque(maxlen=6), 'thermal': deque(maxlen=6)}
+        self.images = {k: deque(maxlen=6) for k in self.mounts}
         self.angles = deque(maxlen=250)     # 云台关节：(时间, 角度)
         self.infos = {}
         self.subscriptions_on = []
+        self.watching = ()                  # 现在开着哪几个相机
         self.last_request = -1e9
         self.busy = False
         self.switch = threading.Lock()      # 关相机的时候正好来了请求，要等关完再开
@@ -142,16 +146,11 @@ class InspectorNode(Node):
             with self.lock:
                 self.angles.append((seconds(msg.header.stamp), msg.position[0]))
 
-    def cameras(self, on):
-        if on and not self.subscriptions_on:
-            wanted = [(Odometry, 'odom', self.on_odom, qos_profile_sensor_data)]
-            for name in ('front', 'thermal'):
-                wanted += [(Image, f'{name}/image', lambda m, n=name: self.on_image(n, m), 2),
-                           (CameraInfo, f'{name}/camera_info', lambda m, n=name: self.infos.__setitem__(n, m), 2)]
-            if self.gimbal:
-                wanted.append((JointState, 'gimbal/state', self.on_gimbal, qos_profile_sensor_data))
-            self.subscriptions_on = [self.create_subscription(*k, callback_group=self.stream, event_callbacks=QUIET) for k in wanted]
-        elif not on and self.subscriptions_on:
+    def cameras(self, names):
+        """只开 names 里的相机，空着就全关掉"""
+        if names and set(names) <= set(self.watching):
+            return
+        if self.subscriptions_on:
             for s in self.subscriptions_on:
                 self.destroy_subscription(s)
             self.subscriptions_on = []
@@ -160,6 +159,15 @@ class InspectorNode(Node):
                 self.angles.clear()
                 for q in self.images.values():
                     q.clear()
+        self.watching = tuple(names)
+        if names:
+            wanted = [(Odometry, 'odom', self.on_odom, qos_profile_sensor_data)]
+            for name in names:
+                wanted += [(Image, f'{name}/image', lambda m, n=name: self.on_image(n, m), 2),
+                           (CameraInfo, f'{name}/camera_info', lambda m, n=name: self.infos.__setitem__(n, m), 2)]
+            if self.gimbal:
+                wanted.append((JointState, 'gimbal/state', self.on_gimbal, qos_profile_sensor_data))
+            self.subscriptions_on = [self.create_subscription(*k, callback_group=self.stream, event_callbacks=QUIET) for k in wanted]
 
     def on_timer(self):
         if self.job is not None and time.monotonic() - self.job.started > self.scan_limit:
@@ -168,7 +176,7 @@ class InspectorNode(Node):
             self.busy = False
         with self.switch:
             if not self.busy and time.monotonic() - self.last_request > self.idle_time:
-                self.cameras(False)
+                self.cameras(())
 
     @staticmethod
     def between(rows, stamp):
@@ -205,11 +213,11 @@ class InspectorNode(Node):
         nose = (pose[1] @ pitch_rotation(pose[4]))[2, 0]
         return abs(math.asin(max(-1.0, min(1.0, -nose))) - pitch) < 0.06
 
-    def pairs(self, need_thermal, after):
-        """after 以后拍的，一张可见光配时间最接近的一张红外，从早到晚"""
+    def pairs(self, need_thermal, after, main='front'):
+        """after 以后拍的，一张可见光（main 是用哪个镜头）配时间最接近的一张红外，从早到晚"""
         with self.lock:
-            front, thermal = list(self.images['front']), list(self.images['thermal'])
-        if 'front' not in self.infos or (need_thermal and 'thermal' not in self.infos):
+            front, thermal = list(self.images[main]), list(self.images['thermal'])
+        if main not in self.infos or (need_thermal and 'thermal' not in self.infos):
             return []
         out = []
         for f in front:
@@ -234,7 +242,7 @@ class InspectorNode(Node):
             return stamp, self.to_frame(f, pose, t), len(f.data) + (len(t.data) if t else 0)
         return None
 
-    def take(self, need_thermal, pitch=0.0, shots=2, timeout=8.0):
+    def take(self, need_thermal, pitch=0.0, shots=2, timeout=8.0, main='front'):
         """等停稳以后拍几组，一组是时间最接近的一张可见光、一张红外"""
         frames, used, raw = [], set(), 0
         wall = time.monotonic()
@@ -245,14 +253,14 @@ class InspectorNode(Node):
             self.point(pitch)
             time.sleep(0.02)
             now = self.newest()
-            for stamp, f, t in self.pairs(need_thermal, start):
+            for stamp, f, t in self.pairs(need_thermal, start, main):
                 pose = None if stamp in used else self.pose_at(stamp)
                 if pose is None:
                     continue
                 used.add(stamp)
                 if pose[2] > self.steady_speed or pose[3] > 0.3 or not self.aimed(pose, pitch):
                     continue        # 还在动，不要
-                frames.append(self.to_frame(f, pose, t))
+                frames.append(self.to_frame(f, pose, t, main))
                 raw += len(f.data) + (len(t.data) if t else 0)
                 if len(frames) >= shots:
                     break
@@ -262,10 +270,10 @@ class InspectorNode(Node):
         k = self.infos[name]
         return Camera(k.width, k.height, k.k[0], k.k[4], k.k[2], k.k[5], self.mounts[name]).place(pose[0], pose[1], pose[4])
 
-    def to_frame(self, color, pose, thermal):
+    def to_frame(self, color, pose, thermal, main='front'):
         image = np.frombuffer(bytes(color.data), np.uint8).reshape(color.height, color.step)[:, :color.width * 3].reshape(color.height, color.width, 3)
         image = image[..., ::-1].copy() if color.encoding == 'rgb8' else image.copy()
-        frame = Frame(image, self.camera_of('front', pose))
+        frame = Frame(image, self.camera_of(main, pose))
         if thermal is not None:
             data = np.frombuffer(bytes(thermal.data), np.uint16).reshape(thermal.height, thermal.step // 2)[:, :thermal.width]
             frame.celsius = to_celsius(data)
@@ -274,14 +282,14 @@ class InspectorNode(Node):
 
     # ---------- 答复 ----------
     def on_inspect(self, request, response):
+        need_thermal, main = any(t in THERMAL for t in request.tasks), 'zoom' if set(request.tasks) & set(ZOOM) else 'front'
         with self.switch:
             self.busy = True
-            self.cameras(True)
+            self.cameras((main, 'thermal') if need_thermal else (main,))
         try:
             self.drop_job()
-            need_thermal = any(t in THERMAL for t in request.tasks)
-            shots = max(3, self.shots) if 'blade' in request.tasks else self.shots         # 看叶片要三张里有两张看到才算
-            frames, response.raw_bytes = self.take(need_thermal, request.pitch, shots)
+            shots = max(3, self.shots) if {'blade', 'feeder'} & set(request.tasks) else self.shots         # 看叶片要三张里有两张看到才算
+            frames, response.raw_bytes = self.take(need_thermal, request.pitch, shots, main=main)
             response.images = len(frames) * (2 if need_thermal else 1)
             if not frames:
                 response.message = '没有拍到图：相机没有图像，或者一直没有停稳' + ('、云台没有转到' if self.gimbal else '')
@@ -339,7 +347,7 @@ class InspectorNode(Node):
         self.drop_job()
         with self.switch:
             self.busy = True
-            self.cameras(True)
+            self.cameras(('front', 'thermal') if request.task in THERMAL else ('front',))
         self.answer = None
         self.job = Job(self, request)
         self.job.start()
@@ -370,7 +378,8 @@ class InspectorNode(Node):
         m.value, m.around, m.unit, m.text = float(f.value), float(f.around), f.unit, f.text
         m.confidence, m.close, m.kind, m.detail = float(f.confidence), close, f.kind, [float(v) for v in f.detail]
         m.position = Point(x=float(f.position[0]), y=float(f.position[1]), z=float(f.position[2]))
-        if f.picture is not None and (f.level != NORMAL or f.task == 'temperature' or self.save_normal):
+        # 温度、表、刀闸正不正常，要等巡检任务和别的比了才知道，图都先留着
+        if f.picture is not None and (f.level != NORMAL or f.task in ('temperature', 'meter', 'switch') or self.save_normal):
             os.makedirs(self.folder, exist_ok=True)
             name = f'{int(stamp * 1000):09d}_{area or "site"}_{f.item or "room"}_{f.task}{"_close" if close else ""}.jpg'
             m.image = os.path.join(self.folder, name)

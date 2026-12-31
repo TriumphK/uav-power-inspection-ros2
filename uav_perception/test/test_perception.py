@@ -1,5 +1,6 @@
 import math
 import os
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -7,7 +8,7 @@ import pytest
 import yaml
 
 from uav_landing.markers import cabinet_label, enlarge
-from uav_perception import blade, blade_painter, insulator, person, solar, thermal
+from uav_perception import blade, blade_painter, feeder, feeder_painter, insulator, person, solar, storage, storage_painter, thermal, yard
 from uav_perception.camera import OPTICAL, Camera, pitch_rotation, yaw_rotation
 from uav_perception.inspector import Frame, Inspector
 from uav_perception.panel import PanelReader
@@ -188,6 +189,21 @@ def test_person_model():
     """空画面里没有人，网络能读、能算"""
     detector = person.PersonDetector(os.path.join(SHARE, 'models', 'yolox_nano.onnx'))
     assert detector.find(np.full((360, 480, 3), 120, np.uint8)) == []
+
+
+def test_person_locate_from_above():
+    """从高处斜着往下看：脚被舱挡住了、只有头在画面里，位置都要对"""
+    camera = Camera.from_fov(480, 360, 0.873).place([0.0, 0.0, 8.0], yaw_rotation(0.3), math.radians(35.0))
+    for x, y in ((14.0, 3.0), (9.0, 4.5), (20.0, 9.0)):
+        uv, _ = camera.project([[x, y, 1.7], [x, y, 0.0]])
+        wide = 0.25 * camera.fx / math.dist((x, y, 1.0), (0.0, 0.0, 8.0))
+        whole = (uv[0, 0] - wide, uv[0, 1], uv[0, 0] + wide, uv[1, 1])
+        for bottom in (whole[3], 0.5 * (whole[1] + whole[3])):              # 看得到脚；下半截被挡住
+            assert person.locate(camera, (*whole[:3], bottom)) == pytest.approx((x, y), abs=0.3)
+    x, y = camera.t[0] + 4.8 * math.cos(0.3), camera.t[1] + 4.8 * math.sin(0.3)
+    uv, _ = camera.project([[x, y, 1.7]])
+    assert uv[0, 1] > 330.0                                                  # 只有头在画面的最下面
+    assert person.locate(camera, (uv[0, 0] - 9.0, uv[0, 1], uv[0, 0] + 9.0, 359.0)) == pytest.approx((x, y), abs=0.3)
 
 
 def test_person_locate():
@@ -543,3 +559,308 @@ def test_blade_painter():
         assert picture.shape == (192, 384, 3) and label.shape == (48, 96)
         seen |= set(np.unique(label).tolist())
     assert {0, 1, 2, 3, 4} <= seen
+
+
+# ---------- 台风后的馈线 ----------
+def rules_of(name):
+    with open(os.path.join(SHARE, 'config', name + '.yaml'), encoding='utf-8') as f:
+        return yaml.safe_load(f)
+
+
+def test_meet():
+    """几条视线交在一点：差得远的那一条不听；只从一个地方看时，靠知道杆子多长"""
+    p = np.array([3.0, 40.0, 10.0])
+    eyes = [np.array([x, 25.0 + 3.0 * k, 20.0]) for k, x in enumerate((-4.0, -4.2, -3.9, -4.1))]
+    rays = [p - e for e in eyes]
+    assert feeder.meet(eyes, rays, [1.0] * 4) == pytest.approx(p, abs=1e-3)
+    rays[1] = rays[1] + [0.0, 0.0, 6.0]
+    assert feeder.meet(eyes, rays, [1.0] * 4, start=p + [0.6, -0.5, 0.4]) == pytest.approx(p, abs=0.15)
+    root = np.array([3.0, 38.0, 0.0])
+    found = feeder.meet(eyes[:1], [p - eyes[0]], [1.0], center=root, length=float(np.linalg.norm(p - root)), start=root + [0.0, 0.0, 10.0])
+    assert found == pytest.approx(p, abs=0.1)
+
+
+@pytest.mark.parametrize('lean, toward', [(0.0, 0.0), (8.0, 25.0), (14.0, 285.0), (30.0, 100.0)])
+def test_pole_lean(lean, toward):
+    """飞过一基杆拍了几张，杆根、杆梢在图上的位置都知道，算出来的歪斜角度、方向是对的"""
+    root, height = np.array([100.0, 5.0, 0.0]), 10.0
+    a, b = math.radians(lean), math.radians(toward)
+    top = root + height * np.array([math.sin(a) * math.cos(b), math.sin(a) * math.sin(b), math.cos(a)])
+    looks = feeder.PoleLooks(root, height)
+    for x in np.arange(80.0, 92.0, 1.5):
+        c = Camera.from_fov(480, 360, 0.873).place([x, 9.0, 20.0], yaw_rotation(math.radians(-12.0)), math.radians(45.0))
+        points = [(*p, 0.9) for p in feeder.to_patch(c, root, [root, top])] + [(0.0, 0.0, 0.0)]
+        looks.add(c, [0.97, 0.01, 0.01, 0.01], points, np.zeros((4, 4, 3), np.uint8))
+    found = looks.solve(rules_of('feeder'))
+    assert found['lean'] == pytest.approx(lean, abs=0.3)
+    assert found['level'] == {0.0: thermal.NORMAL, 8.0: thermal.NOTICE, 14.0: thermal.SERIOUS, 30.0: thermal.CRITICAL}[lean]
+    if lean:
+        assert abs(math.remainder(math.radians(found['toward'] - toward), 2.0 * math.pi)) < 0.05
+
+
+def test_span_rules():
+    """连着几小段都少线才算断线；杆子倒了的那一档不再说断线；杆子歪了，偏出去的那几小段不算"""
+    s = site('feeder_10kv')
+    scan = feeder.FeederScan(s, None, None, rules_of('feeder'))
+    span = s.spans['K7-K8']
+    n = len(scan.places[span.id])
+    good, two = [0.0, 0.02, 0.03, 0.95, 0.02, 0.02], [0.05, 0.85, 0.05, 0.05, 0.02, 0.02]
+    parts = {i: np.array(good) for i in range(n)}
+    assert scan.judge_span(span, parts, set()) == []
+    parts[3] = np.array(two)
+    assert scan.judge_span(span, parts, set()) == []                # 只有一小段，不算
+    parts[4] = np.array(two)
+    found = scan.judge_span(span, parts, set())
+    assert [(k['kind'], k['count']) for k in found] == [('wires', 2.0)]
+    scan.wires = {span.id: {3: [np.array(two)]}}                    # 抵近看，一眼只拍到一小段，也要看得出来
+    assert [k['kind'] for k in scan.close(span.id)] == ['wires']
+    scan.wires = {span.id: {3: [np.array(good)], 4: [np.array(good)]}}
+    assert [(k['kind'], k['level']) for k in scan.close(span.id)] == [('', thermal.NORMAL)]
+    assert scan.judge_span(span, parts, {'K8'}) == []
+    pulled = scan.pulled(span, {'K7': np.array([0.0, 4.0]), 'K8': np.array([0.0, 4.0])})
+    assert min(pulled) > 2.0 and scan.judge_span(span, parts, set(), pulled) == []
+    parts[4] = np.array([0.4, 0.2, 0.2, 0.2, 0.9, 0.02])
+    found = scan.judge_span(span, parts, set())
+    assert [k['kind'] for k in found] == ['tree'] and found[0]['at'] == pytest.approx(scan.places[span.id][4][1])
+    parts = {i: np.array(good) for i in range(n)}
+    parts[4] = np.array([0.0, 0.01, 0.02, 0.97, 0.9, 0.02])         # 三根线从头到尾都在：是树的影子，或者树在后面
+    assert scan.judge_span(span, parts, set()) == []
+    box = np.array([0.0, 0.02, 0.03, 0.95, 0.02, 0.9])              # K6 上有柱上开关：紧挨着它的一小段看到的是开关箱
+    for name, kinds in (('K6-K7', []), ('K7-K8', ['sheet'])):
+        parts = {i: np.array(good) for i in range(len(scan.places[name]))}
+        parts[0] = box
+        assert [k['kind'] for k in scan.judge_span(s.spans[name], parts, set())] == kinds
+    parts = {i: np.array(good) for i in range(len(scan.places['K6-K7']))}
+    parts[0] = parts[1] = box
+    assert [k['kind'] for k in scan.judge_span(s.spans['K6-K7'], parts, set())] == ['sheet']
+    unsure = [0.15, 0.05, 0.2, 0.6, 0.02, 0.02]                     # 三根线在不在都说不准：不报断线，也不算看清
+    scan.wires = {span.id: {i: [np.array(unsure if i in (3, 4) else good)] * 2 for i in range(n)}}
+    found, seen = scan.finish()
+    assert not found and span.id not in seen
+    scan.wires[span.id][4] = [np.array(good)] * 2
+    assert span.id in scan.finish()[1]
+
+
+def test_span_beside_leaning_pole():
+    """一头的杆子歪得厉害：导线大半偏出去了，这一档不算看清；抵近看时，导线在哪里跟着杆梢挪"""
+    s = site('feeder_10kv')
+    good = np.array([0.0, 0.02, 0.03, 0.95, 0.02, 0.02])
+    span = s.spans['K7-K8']
+    left = np.array([-math.sin(s.heading(span.id)), math.cos(s.heading(span.id)), 0.0])
+    for push, clear in ((1.0, True), (9.0, False)):
+        scan = feeder.FeederScan(s, None, None, rules_of('feeder'), ['K7', 'K8'])
+        scan.wires = {span.id: {i: [good, good] for i in range(len(scan.places[span.id]))}}
+        top = push * left + [0.0, 0.0, 9.0]
+        lean = {'kind': 'lean', 'level': thermal.CRITICAL, 'top': tuple(top), 'text': '', 'chance': 0.9}
+        scan.looks = {n: SimpleNamespace(eyes=[0] * 5, solve=lambda _: dict(lean)) for n in ('K7', 'K8')}
+        assert (span.id in scan.finish()[1]) == clear
+    scan = feeder.FeederScan(s, None, None, rules_of('feeder'), [span.id])
+    before, yaw = [np.array(c) for c, _ in scan.places[span.id]], scan.heading[span.id]
+    scan.shift(span.id, [0.0, 0.0, 0.0, *(4.0 * left + [0.0, 0.0, -1.0])])
+    after = [np.array(c) for c, _ in scan.places[span.id]]
+    for (_, at), a, b in zip(scan.places[span.id], before, after):         # 导线挂得比杆梢低一点，偏得也少一点
+        assert b - a == pytest.approx((4.0 * left + [0.0, 0.0, -1.0]) * at / span.length, abs=0.25)
+    assert scan.heading[span.id] - yaw == pytest.approx(math.atan2(4.0, span.length), abs=0.01)
+
+
+def test_feeder_models():
+    """两个网络在没见过的画上：好的很少认错，坏的大多看得出来"""
+    rng = np.random.default_rng(91)
+    poles, wires = feeder.PoleNet(os.path.join(SHARE, 'models', 'pole.onnx')), feeder.WireNet(os.path.join(SHARE, 'models', 'wire.onnx'))
+    right = count = 0
+    while count < 120:
+        for patch, state, _ in feeder_painter.paint(rng, 'pole')[0]:
+            right += int(np.argmax(poles([patch])[0][0])) == state
+            count += 1
+    assert right > 0.88 * count
+    good, bad = [], []
+    while len(good) < 60 or len(bad) < 20:
+        for patch, left, tree, sheet in feeder_painter.paint(rng, 'wire')[1]:
+            chance = wires([patch])[0]
+            if left == feeder.WIRES and tree == 0 and sheet == 0:
+                good.append(int(np.argmax(chance[:feeder.WIRES + 1])) == feeder.WIRES)
+            elif left == 0:
+                bad.append(int(np.argmax(chance[:feeder.WIRES + 1])) < feeder.WIRES)
+    assert np.mean(good) > 0.88 and np.mean(bad) > 0.7
+
+
+# ---------- 变电站 ----------
+def dial(scale, value, size=600):
+    """一张表盘：白底黑刻度，黑指针"""
+    low, high = scale['range']
+    c, r = size // 2, size // 2
+    out = np.full((size, size, 3), 30, np.uint8)
+    cv2.circle(out, (c, c), int(0.93 * r), (238, 240, 240), -1, cv2.LINE_AA)
+    turn = lambda v: math.radians(scale['start'] + scale['sweep'] * (v - low) / (high - low))
+    for v in np.linspace(low, high, 11):
+        a = turn(v)
+        cv2.line(out, *[(int(c + k * r * math.sin(a)), int(c - k * r * math.cos(a))) for k in (0.76, 0.88)], (30, 30, 30), 5, cv2.LINE_AA)
+    a = turn(value)
+    cv2.line(out, (int(c - 0.2 * r * math.sin(a)), int(c + 0.2 * r * math.cos(a))), (int(c + 0.75 * r * math.sin(a)), int(c - 0.75 * r * math.cos(a))), (20, 20, 20), 9, cv2.LINE_AA)
+    cv2.circle(out, (c, c), int(0.08 * r), (20, 20, 20), -1, cv2.LINE_AA)
+    return out
+
+
+@pytest.mark.parametrize('name, value', [('131-sf6', 0.53), ('F102-B-leak', 0.95), ('T1-oil', 72.0), ('T2-level', 3.2)])
+def test_read_meter(name, value):
+    """从停的地方用长焦看一块表：读数差在量程的 1% 以内；位姿差一点也读得出来；画面里没有表时不能乱报"""
+    s = site('substation_110kv')
+    m = s.meters[name]
+    scale = s.scales[m.kind]
+    stop = next(k for b in s.bays for k in s.stops(b) if name in k.items)
+    right, up = yard.dial_axes(m)
+    half, center = 0.5 * scale['size'], np.array(m.center)
+    corners = [center + a * half * right + b * half * up for a, b in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+    rng = np.random.default_rng(4)
+    real, guess = Camera.from_fov(480, 360, 0.12), Camera.from_fov(480, 360, 0.12)
+    guess.place(stop.position, yaw_rotation(stop.yaw), stop.pitch)
+    real.place(np.array(stop.position) + [0.05, -0.05, 0.03], yaw_rotation(stop.yaw + math.radians(1.2)), stop.pitch - math.radians(0.3))
+    image = paste(dial(scale, value), 600.0 / scale['size'], real, corners, (120, 125, 122)).astype(np.float32) + rng.normal(0.0, 2.0, (360, 480, 3))
+    read = yard.read_meter(np.clip(image, 0, 255).astype(np.uint8), guess, m, scale, rules_of('yard'))
+    low, high = scale['range']
+    assert abs(read['value'] - value) < 0.01 * (high - low)
+    assert -0.04 < read['offset'][0] < -0.005                       # 机头偏左了，知道该往右转多少
+    empty = np.clip(rng.normal(120.0, 6.0, (360, 480, 3)), 0, 255).astype(np.uint8)
+    assert not np.isfinite(yard.read_meter(empty, guess, m, scale, rules_of('yard'))['value'])
+
+
+def test_yard_rules():
+    s, r = site('substation_110kv'), rules_of('yard')
+    level = lambda *a: yard.judge_meter(s, *a)[0]
+    assert level('131-sf6', 0.60, r) == thermal.NORMAL and level('131-sf6', 0.53, r) == thermal.SERIOUS and level('131-sf6', 0.48, r) == thermal.CRITICAL
+    assert level('F102-B-leak', 0.80, r) == thermal.NORMAL and level('F102-B-leak', 0.95, r) == thermal.NOTICE and level('F102-B-leak', 1.5, r) == thermal.SERIOUS
+    assert level('T1-oil', 80.0, r) == thermal.NORMAL and level('T1-oil', 88.0, r) == thermal.SERIOUS and level('T1-oil', 97.0, r) == thermal.CRITICAL
+    assert level('T1-level', 6.1, r, 58.0) == thermal.NORMAL and level('T1-level', 3.2, r, 58.0) == thermal.SERIOUS
+    state = lambda *a: yard.judge_switch(*a, r)[::2]
+    assert state([2.0, -3.0], 'closed') == (thermal.NORMAL, 'closed') and state([14.0, 16.0], 'closed')[0] != thermal.NORMAL
+    assert state([88.0, 91.0], 'open') == (thermal.NORMAL, 'open') and state([1.0, 1.0], 'open')[0] != thermal.NORMAL
+
+
+# ---------- 储能站 ----------
+def cabin_picture(s, camera, unit, rng, colors=((225, 228, 226), (150, 152, 150), (182, 184, 180))):
+    """把几个舱画成几块颜色：舱顶、长边、两头。返回可见光图"""
+    image = np.clip(np.full((camera.height, camera.width, 3), (118, 126, 128), np.float32) + rng.normal(0.0, 3.0, (camera.height, camera.width, 3)), 0, 255).astype(np.uint8)
+    for c, size in sorted(s.around(unit), key=lambda k: -math.dist(k[0], camera.t)):
+        c, h = np.array(c), 0.5 * np.array(size)
+        for a, tone in ((2, colors[0]), (1, colors[1]), (0, colors[2])):
+            sign = 1.0 if camera.t[a] > c[a] else -1.0
+            if abs(camera.t[a] - c[a]) <= h[a]:
+                continue
+            b, d = (a + 1) % 3, (a + 2) % 3
+            corners = []
+            for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                v = np.zeros(3)
+                v[a], v[b], v[d] = sign * h[a], x * h[b], y * h[d]
+                corners.append(c + v)
+            uv, depth = camera.project(corners)
+            if (depth > 1.0).all():
+                cv2.fillConvexPoly(image, np.round(np.clip(uv, -4000, 4000)).astype(np.int32), tone, cv2.LINE_AA)
+    return image
+
+
+@pytest.mark.parametrize('unit', ['A3', 'B5', 'P2'])
+def test_storage_align(unit):
+    """位置差二三十厘米、朝向差两度，拿舱的边改正以后，画面上差不到几个像素；和它装在一起的热像仪跟着改"""
+    s, rng = site('storage_station'), np.random.default_rng(8)
+    stop = s.stops(unit)[0]
+    real, guess = Camera.from_fov(480, 360, 0.873, [0.22, 0.02, -0.06]), Camera.from_fov(480, 360, 0.873, [0.22, 0.02, -0.06])
+    heat, want = Camera.from_fov(320, 240, 0.873, [0.22, -0.02, -0.06]), Camera.from_fov(320, 240, 0.873, [0.22, -0.02, -0.06])
+    wrong = [np.array(stop.position) + [0.25, -0.2, 0.1], yaw_rotation(stop.yaw + math.radians(2.0)), stop.pitch + math.radians(0.5)]
+    for c, pose in ((real, (stop.position, yaw_rotation(stop.yaw), stop.pitch)), (want, (stop.position, yaw_rotation(stop.yaw), stop.pitch)), (guess, wrong), (heat, wrong)):
+        c.place(*pose)
+    fixed, sure = storage.align(cabin_picture(s, real, unit, rng), guess, s.around(unit))
+    points = np.array([p for f in s.solids(unit) for p in (f[0], np.array(f[0]) + 0.5 * np.array(f[1]), np.array(f[0]) - 0.5 * np.array(f[1]))])
+    off = lambda a, b: float(np.median(np.linalg.norm(a.project(points)[0] - b.project(points)[0], axis=1)))
+    assert off(guess, real) > 12.0 and sure > rules_of('storage')['align'] and off(fixed, real) < 4.0
+    assert off(storage.follow(heat, guess, fixed), want) < 3.5
+
+
+def test_storage_heat():
+    """一面一面地测温：旁边热的东西、站在前面的人不算进来；停了的液冷机组看得出来"""
+    s, r = site('storage_station'), rules_of('storage')
+    stop = s.stops('A3')[0]
+    c = Camera.from_fov(320, 240, 0.873).place(stop.position, yaw_rotation(stop.yaw), stop.pitch)
+    celsius = np.full((240, 320), 22.0, np.float32)
+    for part, value in (('A3-south', 26.0), ('A3-roof', 26.0), ('A3-cooling', 37.0)):
+        for f in s.facing(part, c.t):
+            cv2.fillConvexPoly(celsius, np.round(c.project(f)[0]).astype(np.int32), value)
+    see = lambda part, holes=(): storage.part_heat(celsius, c, s.facing(part, c.t), r['shrink'], holes, s.parts[part].kind == 'cooling')[0]
+    assert see('A3-south') == pytest.approx(26.0) and see('A3-cooling') == pytest.approx(37.0)
+    x, y = c.project([s.parts['A3-south'].faces[0].mean(0)])[0][0].astype(int)
+    celsius[y - 8:y + 8, x - 3:x + 3] = 33.5
+    assert see('A3-south') == pytest.approx(33.5) and see('A3-south', [(x - 4, y - 9, x + 4, y + 9)]) == pytest.approx(26.0)
+    others = [26.0, 26.5, 25.5, 26.0]
+    judge = lambda *a: storage.judge_part(*a, 22.0, r)[0]
+    assert judge('skin', 27.0, others) == thermal.NORMAL and judge('skin', 40.0, others) == thermal.SERIOUS and judge('skin', 80.0, others) == thermal.CRITICAL
+    warm = [37.0, 36.0, 38.0, 37.0]
+    assert judge('cooling', 36.0, warm) == thermal.NORMAL and judge('cooling', 23.0, warm) == thermal.SERIOUS
+    assert judge('cooling', 23.0, [23.0, 24.0, 23.0]) == thermal.NORMAL         # 天冷，大家都没有开
+    assert judge('skin', 40.0, []) == thermal.UNKNOWN
+
+
+def test_smoke_source():
+    """照着风向看烟是从哪个舱冒出来的：烟把后面的 B6 盖得更多，也看得出是 B5 冒的；真的风和气象仪差 12 度也行"""
+    s = site('storage_station')
+    roofs, right = s.roofs(), 0
+    for k in range(24):
+        a, wind = 2.0 * np.pi * k / 24, 0.4
+        eye = np.array([46.0 + 28.0 * np.cos(a), 32.0 + 28.0 * np.sin(a), 11.0])
+        yaw, pitch = s.aim(eye, s.middle('B5'))
+        camera = Camera.from_fov(480, 360, 0.873)
+        camera.t, camera.r = eye, yaw_rotation(yaw) @ pitch_rotation(pitch) @ OPTICAL
+        mask = storage.plume(camera, np.array(roofs['B5']) + [1.0, 0.5, 0.0], wind + 0.2, 2.1, 12.0) > 0.4
+        like = storage.source(mask, camera, roofs, wind)
+        right += max(like, key=like.get) == 'B5'
+        assert like['B5'] > 0.3
+    assert right >= 21
+    unsure = storage.source(mask, camera, {k: roofs[k] for k in ('B4', 'B5')})          # 不知道风向也能比
+    assert unsure['B5'] > 0.3
+
+
+def test_bushing_is_not_a_person():
+    """变压器顶上的套管远远看着像半个人；站在旁边、站在后面露出大半身的是真人"""
+    s = site('storage_station')
+    inspector, camera = Inspector(s, SHARE), Camera.from_fov(480, 360, 0.873)
+    eye = np.array([31.4, 21.3, 11.0])
+    yaw, pitch = s.aim(eye, [56.0, 8.0, 4.5])
+    camera.t, camera.r = eye, yaw_rotation(yaw + 0.35) @ pitch_rotation(pitch) @ OPTICAL
+    def box(x, y, low, high, wide=0.3):
+        uv, _ = camera.project([(x, y, low), (x, y, high)])
+        half = 0.5 * wide * camera.fx / float(np.linalg.norm(camera.t - [x, y, low]))
+        return uv[1, 0] - half, uv[1, 1], uv[0, 0] + half, uv[0, 1], 0.6
+    skid = s.units['P3']
+    assert inspector.bushing(camera, box(skid.x + 0.28, skid.y, 2.35, 3.1))
+    assert not inspector.bushing(camera, box(skid.x - 4.5, skid.y + 0.5, 0.0, 1.7)) and not inspector.bushing(camera, box(skid.x + 0.3, skid.y + 3.5, 0.0, 1.7))
+
+
+def test_doors_verdict():
+    """一面上的几扇门：有开着的就写开着的，没有拍到的、说不清的写没看清"""
+    rules = rules_of('storage')['door']
+    assert storage.judge_doors([0.0, 0.02, 0.1, 0.0], rules) == (thermal.NORMAL, '4 扇门都关着', [])
+    assert storage.judge_doors([0.0, 0.95, -1.0, 0.0], rules) == (thermal.NOTICE, '从西往东第 2 扇没有关好', [3])
+    assert storage.judge_doors([-1.0, 0.0, 0.5, 0.0], rules) == (thermal.UNKNOWN, '第 1、3 扇没有看清', [1, 3])
+
+
+def test_trend():
+    t = np.arange(0.0, 60.0, 6.0)
+    assert storage.trend(t, 60.0 + 3.0 * t / 60.0) == pytest.approx(3.0)
+    assert not np.isfinite(storage.trend(t[:2], [60.0, 61.0])) and storage.trend(t, [70.0] * len(t)) == pytest.approx(0.0)
+
+
+def test_storage_models():
+    """两个网络在没见过的画上：有没有烟、门开没开，大多看得对"""
+    rng = np.random.default_rng(92)
+    smoke, door = storage.SmokeNet(os.path.join(SHARE, 'models', 'smoke.onnx')), storage.DoorNet(os.path.join(SHARE, 'models', 'door.onnx'))
+    seen, clean, opened, shut = [], [], [], []
+    while len(seen) < 25 or len(clean) < 40 or len(opened) < 25:
+        for image, cells, doors in storage_painter.paint(rng):
+            count, _, stats, _ = cv2.connectedComponentsWithStats((smoke(image) > 0.5).astype(np.uint8), connectivity=8)
+            found = count > 1 and stats[1:, cv2.CC_STAT_AREA].max() >= 9
+            if (cells == 1).sum() >= 20:
+                seen.append(found)
+            elif not cells.any():
+                clean.append(found)
+            for patch, label in doors:
+                (opened if label else shut).append(float(door([patch])[0]))
+    assert np.mean(seen) > 0.6 and np.mean(clean) < 0.05         # 画里有很淡的烟，单看一张会漏
+    assert np.mean(np.array(opened) > 0.5) > 0.8 and np.mean(np.array(shut) > 0.5) < 0.06

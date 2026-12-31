@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 
-from uav_perception.thermal import CRITICAL, NORMAL, NOTICE, SERIOUS
+from uav_perception.thermal import CRITICAL, NOTICE, SERIOUS
 
 """
     看光伏组件：一边飞一边拍，每块组件会被拍到好几次，最后合在一起下结论
