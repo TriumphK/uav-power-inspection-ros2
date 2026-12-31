@@ -321,6 +321,18 @@ def test_solar_scan():
         assert (close.kind, close.level) == ((by[name].kind, by[name].level) if name in by else ('', thermal.NORMAL)), close.text
 
 
+def test_solar_dull_thermal():
+    """热像仪镜头脏了、起雾，板子和地面都分不出来：一块都不算看清，不能说没有热斑"""
+    s = site('solar_farm')
+    rng = np.random.default_rng(5)
+    scan = Inspector(s, SHARE).start_scan('module', ['2'])
+    for f in table_frames(s, s.table('2-1'), table_pictures(s, hot=[(4, 0)]), [(u, 0.5 * s.slope) for u in np.arange(0.0, s.table_width, 2.0)], s.distance, rng):
+        middle = float(np.median(f.celsius))
+        f.celsius = middle + 0.1 * (f.celsius - middle)
+        assert scan.add(f) == 0
+    assert not scan.seen
+
+
 def test_solar_string():
     """一整串都偏热：只报一条"""
     s = site('solar_farm')
