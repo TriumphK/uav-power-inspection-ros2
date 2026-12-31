@@ -627,7 +627,7 @@ class Sky:
     wait_ready = staticmethod(lambda uavs, timeout: True)
 
 
-def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0):
+def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0, drift=()):
     """储能站任务，飞行和识别都是假的：站在哪里就看到哪里该看到的"""
     node = MagicMock()
     node.get_clock.return_value.now.return_value.to_msg.return_value = InspectionResult().header.stamp
@@ -651,6 +651,8 @@ def storage_of(uavs, hot=(), smoke=None, stopped=(), people=(), toward=0.0):
             seen = smoke is not None and (unit == smoke or s.distance(smoke, eye) < 13.0)
             x = result(area, smoke if seen else unit, 'smoke', CRITICAL if seen else NORMAL)
             x.kind = 'smoke' if seen else ''
+            if not seen and unit in drift:
+                x.level, x.kind = CRITICAL, 'drift'
             out.append(x)
         if 'person' in tasks:
             near = [p for p in people if math.dist(p, eye[:2]) < 12.0 or (smoke and math.dist(p, eye[:2]) < 30.0 and 'door' not in tasks)]
@@ -692,6 +694,14 @@ def test_storage_danger_drill(uavs):
     people = {tuple(round(v, 1) for v in r.detail): r for r in m.results if r.task == 'person' and r.detail}
     assert people[53.6, 28.4].level == CRITICAL and people[2.5, 27.2].level == NOTICE
     assert '险情' in m.summary[0] and '1 个人' in m.summary[2]
+
+
+def test_storage_drifting_smoke():
+    """看到有烟、看不出来是哪个舱的：后来知道是 A1 的，那个舱就不算有问题；一直不知道是谁的，要写出来"""
+    m, found = storage_of(1, smoke='A1', drift=['B6'])          # 先看远的，所以先路过 B6
+    assert m.danger['unit'] == 'A1' and found['B6', 'smoke'].level == NORMAL and 'A1' in found['B6', 'smoke'].text
+    m, found = storage_of(1, drift=['B6'])
+    assert m.danger is None and found['B6', 'smoke'].level == CRITICAL and '看不出来是哪个舱' in m.summary[0]
 
 
 def test_storage_hot_only():

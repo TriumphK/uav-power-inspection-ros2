@@ -59,13 +59,18 @@ class PersonDetector:
         return keep
 
 
-def locate(camera, box, floor=0.0, shoulder=0.5):
+def locate(camera, box, floor=0.0, shoulder=0.5, tall=1.7):
     """
-        人站在哪里：脚在图里就看脚踩在地面的哪一点，脚在图外面就按肩宽估个大概
-        ---返回 map 里的 (x, y)
+        人站在哪里，返回 map 里的 (x, y)
+        ---从高处往下看：看头顶。脚常常被舱、柜子挡住，或者在图外面，头顶大约离地 tall m
+        ---平着看：脚在图里就看脚踩在地面的哪一点，脚在图外面就按肩宽估个大概
     """
-    u = 0.5 * (box[0] + box[2])
-    if box[3] < camera.height - 4:
+    u, cut = 0.5 * (box[0] + box[2]), box[3] >= camera.height - 4
+    ray, lying = camera.ray(u, box[1]), not cut and box[2] - box[0] > 1.2 * (box[3] - box[1])      # 横着的框多半是躺着、坐着的，看下面那条边
+    if ray[2] < -0.2 and box[1] > 2 and not lying:
+        p = camera.t + ray * (floor + tall - camera.t[2]) / ray[2]
+        return float(p[0]), float(p[1])
+    if not cut:
         ray = camera.ray(u, box[3])
         if ray[2] < -0.05:
             p = camera.t + ray * (floor - camera.t[2]) / ray[2]

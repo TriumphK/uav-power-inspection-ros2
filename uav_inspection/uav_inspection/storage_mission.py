@@ -280,6 +280,8 @@ class StorageMission(Mission):
             self.conclude(r)
         reach, d = float(self.site.danger['people']), self.danger
         for r in self.smoke.values():
+            if d is not None and r.kind == 'drift':         # 当时看不出来是哪个舱的，现在知道了
+                r.level, r.kind, r.text = NORMAL, '', f'自己没有冒烟，看到的烟是 {d["unit"]} 的'
             if d is None or not (r.level == CRITICAL and r.kind == 'smoke') and r.item != d['unit']:        # 冒烟的那个舱在下面单独写
                 self.conclude(r)
         for x, y, uav in self.people:
@@ -297,7 +299,8 @@ class StorageMission(Mission):
             why = f'离 {d["unit"]} 太近，没有过去看' if d is not None else '没有飞到'
             self.conclude(self.unknown(0, u, u, 'cabin', why if n >= len(self.site.stops(u)) else why + f'（少看了 {n} 个角）'))
         if d is None:
-            self.summary.append('没有发现冒烟，也没有哪个舱外面特别热。')
+            loose = [r.item for r in self.smoke.values() if r.kind == 'drift' and r.level == CRITICAL]
+            self.summary.append(f'**看到有烟，看不出来是哪个舱冒的**：看 {"、".join(loose)} 的时候看到的，马上派人核对。' if loose else '没有发现冒烟，也没有哪个舱外面特别热。')
             return
         self.conclude(self.verdict())
         near = [(x, y) for x, y, _ in self.people if self.site.distance(d['unit'], (x, y)) < reach]

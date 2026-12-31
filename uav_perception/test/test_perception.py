@@ -191,6 +191,21 @@ def test_person_model():
     assert detector.find(np.full((360, 480, 3), 120, np.uint8)) == []
 
 
+def test_person_locate_from_above():
+    """从高处斜着往下看：脚被舱挡住了、只有头在画面里，位置都要对"""
+    camera = Camera.from_fov(480, 360, 0.873).place([0.0, 0.0, 8.0], yaw_rotation(0.3), math.radians(35.0))
+    for x, y in ((14.0, 3.0), (9.0, 4.5), (20.0, 9.0)):
+        uv, _ = camera.project([[x, y, 1.7], [x, y, 0.0]])
+        wide = 0.25 * camera.fx / math.dist((x, y, 1.0), (0.0, 0.0, 8.0))
+        whole = (uv[0, 0] - wide, uv[0, 1], uv[0, 0] + wide, uv[1, 1])
+        for bottom in (whole[3], 0.5 * (whole[1] + whole[3])):              # 看得到脚；下半截被挡住
+            assert person.locate(camera, (*whole[:3], bottom)) == pytest.approx((x, y), abs=0.3)
+    x, y = camera.t[0] + 4.8 * math.cos(0.3), camera.t[1] + 4.8 * math.sin(0.3)
+    uv, _ = camera.project([[x, y, 1.7]])
+    assert uv[0, 1] > 330.0                                                  # 只有头在画面的最下面
+    assert person.locate(camera, (uv[0, 0] - 9.0, uv[0, 1], uv[0, 0] + 9.0, 359.0)) == pytest.approx((x, y), abs=0.3)
+
+
 def test_person_locate():
     c = Camera.from_fov(480, 360, 1.2).place([0.0, 0.0, 1.6], yaw_rotation(0.0))
     uv, _ = c.project([[4.0, 1.0, 0.0], [4.0, 1.0, 1.7]])
